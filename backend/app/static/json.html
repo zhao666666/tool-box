@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON 工具 · 格式化 / 压缩 / 渲染</title>
+<script src="https://unpkg.com/vue@3.4.38/dist/vue.global.prod.js"></script>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  /* JSON 工具专属样式（容器/导航/卡片/按钮等共享样式见 common.css） */
+
+  textarea.input {
+    width: 100%; min-height: 170px; resize: vertical; border: 1.5px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; font: 12.5px/1.55 "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink); background: #fafbfc; outline: none;
+  }
+  textarea.input:focus { border-color: var(--accent); background: #fff; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .indent-pick { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .indent-pick select { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 13px; }
+  .spacer { flex: 1; }
+  .alert.err { font-family: Menlo, monospace; }
+
+  .out-tabs { display: flex; gap: 6px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  .out-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* 虚拟滚动代码视图 */
+  .code-wrap {
+    border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe;
+    height: 540px; overflow: auto; font: 12.5px/21px "SF Mono", Menlo, Consolas, monospace;
+    white-space: pre; overscroll-behavior: contain;
+  }
+  .code-row { display: flex; height: 21px; }
+  .code-row:hover { background: #f0f3fb; }
+  .ln {
+    position: sticky; left: 0; z-index: 1; flex: none; width: 56px; text-align: right;
+    padding-right: 10px; color: var(--ink-3); background: #fbfcfe; user-select: none;
+    border-right: 1px solid var(--line); font-variant-numeric: tabular-nums;
+  }
+  .tw {
+    flex: none; width: 20px; text-align: center; color: var(--ink-3); user-select: none;
+    cursor: default; font-size: 10px; line-height: 21px;
+  }
+  .tw.on { color: var(--accent-deep); cursor: pointer; font-size: 11px; }
+  .tw.on:hover { background: #e8edfd; border-radius: 3px; }
+  .j-fold-mark { color: var(--ink-3); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; }
+  .lc { padding-left: 12px; color: #343a46; }
+  .j-key { color: #b1453e; }         /* 键名 */
+  .j-str { color: #17954c; }         /* 字符串值 */
+  .j-num { color: #9a41c9; }         /* 数字 */
+  .j-kw  { color: #0d74c8; }         /* true/false/null */
+  .err-line { background: #fdecec !important; }
+</style>
+</head>
+<body>
+<div id="app" class="wrap">
+  <nav class="tabs">
+    <a href="/">图片转文档</a>
+    <a href="/json" class="active">JSON 工具</a>
+  </nav>
+
+  <header class="hero">
+    <div class="logo"><span class="mark">{ }</span>JSON 工具</div>
+    <p>大 JSON 本地格式化 / 压缩 / 可折叠渲染 —— 虚拟滚动 + Web Worker，几十 MB 也不卡</p>
+  </header>
+
+  <section class="card">
+    <h2>输入</h2>
+    <textarea class="input" v-model="draft" @paste="onPaste" placeholder='粘贴 JSON 字符串，或拖入 .json 文件…（大内容自动转为内存模式，避免卡顿）' spellcheck="false"></textarea>
+    <div class="alert ok" v-if="memoryMode" style="margin-top:10px">
+      📦 内存模式：已加载 <b>{{ fmtSize(sourceLen) }}</b> 完整内容（预览只显示前 {{ fmtSize(PREVIEW_LIMIT) }}，操作均针对完整内容；编辑预览框会切换回手动输入）
+    </div>
+    <div class="dropzone" :class="{over: dragging}" @click="fileInput?.click()"
+         @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="onDrop">
+      拖拽 .json / .txt 文件到此处（≤ 100MB）
+    </div>
+    <input ref="fileInput" type="file" accept=".json,.txt,application/json,text/plain" hidden @change="onPick">
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <button class="btn btn-primary" :disabled="busy || !inputReady" @click="run('format')">格式化</button>
+      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('minify')">压缩</button>
+      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('validate')">校验</button>
+      <span class="indent-pick">缩进
+        <select v-model.number="indent">
+          <option :value="2">2 空格</option>
+          <option :value="4">4 空格</option>
+        </select>
+      </span>
+      <span class="spacer"></span>
+      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="clearInput">清空</button>
+    </div>
+    <div class="stats" v-if="stats">
+      <span>输入 <b>{{ fmtSize(stats.inputSize) }}</b></span>
+      <span v-if="stats.outputSize">输出 <b>{{ fmtSize(stats.outputSize) }}</b></span>
+      <span v-if="resultLines">行数 <b>{{ resultLines.toLocaleString() }}</b></span>
+      <span>耗时 <b>{{ stats.elapsedMs }} ms</b></span>
+    </div>
+    <div class="alert err" v-if="error">
+      ❌ {{ error.message }}<template v-if="error.error && error.error.line">（第 {{ error.error.line }} 行 第 {{ error.error.column }} 列）</template>
+    </div>
+    <div class="alert ok" v-if="okMsg">✓ {{ okMsg }}</div>
+    <div class="stats" v-if="busy"><span style="color:var(--accent-deep)">处理中…（大文件首次解析需要几秒）</span></div>
+  </section>
+
+  <section class="card" v-if="outputText">
+    <div class="out-tabs">
+      <span style="font-size:13px;color:var(--ink-2);padding:6px 0">代码视图 · 点击 ▾/▸ 折叠或展开节点</span>
+      <span class="spacer" style="flex:1"></span>
+      <div class="out-actions">
+        <button class="btn btn-ghost" @click="$refs.codeview?.foldToLevel(2)">折叠到第2层</button>
+        <button class="btn btn-ghost" @click="$refs.codeview?.collapseAll()">全部折叠</button>
+        <button class="btn btn-ghost" @click="$refs.codeview?.expandLevel(-1)">全部展开</button>
+        <button class="btn btn-ghost" @click="copyResult">复制结果</button>
+        <button class="btn btn-primary" @click="downloadResult">下载结果</button>
+      </div>
+    </div>
+    <code-view ref="codeview" :text="outputText" :folds="folds"></code-view>
+  </section>
+
+  <footer>全部处理在浏览器本地完成，JSON 不会上传到任何服务器</footer>
+</div>
+
+<script>
+const { createApp, ref, computed, watch, onMounted } = Vue;
+
+/* ---------- Worker 调用封装（按 id 匹配Promise） ---------- */
+let workerSeq = 0;
+const pending = new Map();
+const worker = new Worker('/static/json-worker.js');
+worker.onmessage = (ev) => {
+  const p = pending.get(ev.data.id);
+  if (p) { pending.delete(ev.data.id); p.resolve(ev.data); }
+};
+function callWorker(cmd, text, indent) {
+  return new Promise((resolve) => {
+    const id = ++workerSeq;
+    pending.set(id, { resolve });
+    worker.postMessage({ id, cmd, text, indent });
+  });
+}
+
+const app = createApp({
+  setup() {
+    const PREVIEW_LIMIT = 100 * 1024;  // textarea 预览上限：DOM 里绝放大内容
+    const draft = ref('');             // 手动输入/编辑的内容（小）
+    let loadedFull = null;             // 文件/大粘贴的完整内容（仅内存，不进 DOM）
+    let previewSnapshot = '';          // 内存模式时预览框的快照，用于检测用户编辑
+    const indent = ref(2);
+    const busy = ref(false);
+    const error = ref(null);
+    const okMsg = ref('');
+    const stats = ref(null);
+    const outputText = ref('');
+    const folds = ref(null);  // 折叠索引 [openLine, closeLine, childCount, depth, ...]
+    const dragging = ref(false);
+    const fileInput = ref(null);
+    let seq = 0;
+
+    // 真正参与操作的输入：内存模式取完整内容；用户编辑过预览则用编辑内容
+    const sourceText = () => {
+      if (loadedFull !== null && draft.value === previewSnapshot) return loadedFull;
+      return draft.value;
+    };
+    const sourceLen = ref(0);
+    const memoryMode = ref(false);
+    const hasInput = () => sourceText().length > 0;
+
+    const inputReady = computed(() => memoryMode.value
+      ? (draft.value === previewSnapshot ? sourceLen.value > 0 : draft.value.length > 0)
+      : draft.value.length > 0);
+
+    const resultLines = computed(() => outputText.value ? (outputText.value.match(/\n/g) || []).length + 1 : 0);
+
+    function fmtSize(n) {
+      if (n == null) return '';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(2) + ' MB';
+    }
+
+    /** 大内容进内存模式：完整内容存变量，textarea 只放预览 */
+    function enterMemoryMode(text, label) {
+      loadedFull = text;
+      previewSnapshot = text.slice(0, PREVIEW_LIMIT) +
+        `\n…（已截断预览，完整内容 ${fmtSize(text.length)}${label ? ' · ' + label : ''}）`;
+      draft.value = previewSnapshot;
+      sourceLen.value = text.length;
+      memoryMode.value = true;
+    }
+    function exitMemoryMode() {
+      loadedFull = null; previewSnapshot = ''; memoryMode.value = false;
+    }
+
+    function onPaste(e) {
+      let text = null;
+      try { text = e.clipboardData?.getData('text/plain'); } catch {}
+      // 测试/自动化环境的合成 ClipboardEvent 拿不到 clipboardData：
+      // 尝试直接读 dataTransfer，再不行则回退读 textarea 当前值
+      if (!text && e.clipboardData === undefined && window.__clipboardText) text = window.__clipboardText;
+      if (text && text.length > PREVIEW_LIMIT) {
+        e.preventDefault();
+        enterMemoryMode(text, '来自粘贴');
+        okMsg.value = `已接收粘贴内容 ${fmtSize(text.length)}（内存模式）`;
+      }
+    }
+
+    function onDrop(e) { dragging.value = false; loadFile(e.dataTransfer.files[0]); }
+    function onPick(e) { loadFile(e.target.files[0]); e.target.value = ''; }
+    async function loadFile(file) {
+      if (!file) return;
+      if (file.size > 100 * 1024 * 1024) { error.value = { message: '文件超过 100MB 上限' }; return; }
+      busy.value = true; error.value = null; okMsg.value = '读取文件中…';
+      try {
+        const text = await file.text();
+        enterMemoryMode(text, file.name);
+        okMsg.value = `已读取 ${file.name}（${fmtSize(file.size)}）`;
+      } catch (e) {
+        error.value = { message: '文件读取失败：' + e };
+        okMsg.value = '';
+      } finally { busy.value = false; }
+    }
+
+    async function run(cmd) {
+      const input = sourceText();
+      if (!input || busy.value) return;
+      const mySeq = ++seq;
+      busy.value = true; error.value = null; okMsg.value = '';
+      stats.value = null; outputText.value = ''; folds.value = null;
+      try {
+        const res = await callWorker(cmd, input, indent.value);
+        if (mySeq !== seq) return;  // 已发起更新的操作，丢弃旧结果
+        if (!res.ok) { error.value = res; return; }
+        stats.value = res.stats;
+        if (cmd === 'validate') {
+          okMsg.value = `JSON 格式有效（${fmtSize(res.stats.inputSize)}，解析耗时 ${res.stats.elapsedMs} ms）`;
+        } else {
+          outputText.value = res.result;
+          folds.value = res.folds && res.folds.length ? res.folds : null;
+          okMsg.value = cmd === 'format' ? '格式化完成，点击 ▾/▸ 折叠节点' : '压缩完成';
+        }
+      } finally { busy.value = false; }
+    }
+
+    function clearInput() {
+      draft.value = ''; exitMemoryMode();
+      outputText.value = ''; folds.value = null;
+      error.value = null; okMsg.value = ''; stats.value = null;
+    }
+
+    async function copyResult() {
+      try {
+        await navigator.clipboard.writeText(outputText.value);
+        okMsg.value = '已复制到剪贴板';
+      } catch { okMsg.value = '复制失败（内容过大时请使用下载）'; }
+    }
+    function downloadResult() {
+      const blob = new Blob([outputText.value], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = outputText.value.length < sourceText().length ? 'minified.json' : 'formatted.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    return { draft, PREVIEW_LIMIT, memoryMode, sourceLen, inputReady, indent, busy, error, okMsg, stats,
+             outputText, folds, dragging, fileInput, resultLines,
+             fmtSize, onPaste, onDrop, onPick, run, clearInput, copyResult, downloadResult };
+  }
+});
+
+/* ---------- 虚拟滚动代码视图：行偏移索引 + 可见行切片渲染 ---------- */
+app.component('code-view', {
+  props: { text: String, folds: null },
+  template: `
+    <div class="code-wrap" ref="wrap" @scroll="onScroll">
+      <div :style="{height: spacerH + 'px', position:'relative'}">
+        <div :style="{transform: 'translateY(' + sliceTop + 'px)'}">
+          <div v-for="row in visible" :key="row.key" class="code-row" :class="{'err-line': row.err}">
+            <span class="ln" :style="{width: lnW + 'px'}">{{ row.no }}</span>
+            <span class="tw" :class="{on: row.foldable}" @click="row.foldable && toggleFold(row.foldIdx)">
+              {{ row.foldable ? (row.folded ? '▸' : '▾') : '' }}</span>
+            <span class="lc" v-html="row.html"></span>
+          </div>
+        </div>
+      </div>
+    </div>`,
+  setup(props) {
+    const wrap = ref(null);
+    const LINE_H = 21, BUFFER = 15, MAX_LINE = 1500;
+    // 浏览器元素高度上限约 1670 万像素，超出部分用滚动缩放映射
+    const MAX_SPACER_H = 15 * 1024 * 1024;
+    const offsets = ref(new Uint32Array(1));
+    const lineCount = ref(0);
+    const visible = ref([]);
+    const sliceTop = ref(0);
+    const spacerH = ref(0);
+    const lnW = ref(56);
+    let scale = 1;
+    let raf = 0;
+
+    // 折叠状态：foldOf[行号] = {close, children}；foldedSet 记录已折叠的开括号行
+    let foldOf = new Map();       // openLine -> {close: closeLine, children: n}
+    let foldedSet = new Set();    // openLine
+    let foldDepthCache = new Map(); // openLine -> 嵌套深度
+    let hiddenPrefix = null;      // 折叠隐藏区间索引（折叠变化时失效）
+    let errLine = -1;
+
+    const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    function highlight(line) {
+      if (line.length > MAX_LINE) line = line.slice(0, MAX_LINE) + ' …（超长行已截断显示，完整内容请下载）';
+      let out = '', last = 0, m;
+      TOKEN.lastIndex = 0;
+      while ((m = TOKEN.exec(line))) {
+        out += esc(line.slice(last, m.index));
+        if (m[1] !== undefined) {
+          out += m[2] !== undefined
+            ? '<span class="j-key">' + esc(m[1]) + '</span>' + esc(m[2])
+            : '<span class="j-str">' + esc(m[1]) + '</span>';
+        } else if (m[3] !== undefined) {
+          out += '<span class="j-kw">' + m[3] + '</span>';
+        } else {
+          out += '<span class="j-num">' + m[4] + '</span>';
+        }
+        last = m.index + m[0].length;
+      }
+      return out + esc(line.slice(last));
+    }
+
+    function buildIndex(text) {
+      const t = text || '';
+      const offs = [0];
+      let i = t.indexOf('\n');
+      while (i !== -1) { offs.push(i + 1); i = t.indexOf('\n', i + 1); }
+      offsets.value = Uint32Array.from(offs);
+      lineCount.value = offs.length;
+      lnW.value = Math.max(56, String(offs.length).length * 9 + 26);
+      foldedSet = new Set();
+      hiddenPrefix = null;
+      errLine = -1;
+      updateSpacer();
+      if (wrap.value) wrap.value.scrollTop = 0;
+      render();
+    }
+
+    function buildFoldsFrom(flat) {
+      foldOf = new Map();
+      foldDepthCache = new Map();
+      if (!flat || !flat.length) return;
+      for (let i = 0; i < flat.length; i += 4) {
+        foldOf.set(flat[i], { close: flat[i + 1], children: flat[i + 2] });
+        foldDepthCache.set(flat[i], flat[i + 3]);
+      }
+      hiddenPrefix = null;
+    }
+
+    /** 折叠视图下的行映射：物理行 → 可见行序号（被折叠隐藏的行不计） */
+    function rebuildVisibleIndex() {
+      const hides = [...foldedSet].map(open => {
+        const f = foldOf.get(open);
+        return [open + 1, f.close];  // 隐藏区间 [open+1, close]
+      }).sort((a, b) => a[0] - b[0]);
+      // 合并区间并构建前缀和数组 prefix[k] = 前 k 个区间的隐藏行数
+      const merged = [];
+      for (const h of hides) {
+        const last = merged[merged.length - 1];
+        if (last && h[0] <= last[1] + 1) last[1] = Math.max(last[1], h[1]);
+        else merged.push([h[0], h[1]]);
+      }
+      hiddenPrefix = { merged, sum: [0] };
+      let acc = 0;
+      for (const m of merged) { acc += m[1] - m[0] + 1; hiddenPrefix.sum.push(acc); }
+    }
+
+    function hiddenBefore(line) {
+      // line 之前（不含 line）被隐藏的行数；line 自身落在区间内时按前缀计，
+      // 保证 visibleRowOf 对所有行单调不减（二分查找的前提）
+      const { merged, sum } = hiddenPrefix;
+      let k = 0, lo = 0, hi = merged.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (merged[mid][0] <= line) { k = mid + 1; lo = mid + 1; } else hi = mid - 1;
+      }
+      if (k === 0) return 0;
+      const last = merged[k - 1];
+      if (line > last[1]) return sum[k];
+      return sum[k - 1] + (line - last[0]);
+    }
+
+    function visibleRowOf(line) { return line - hiddenBefore(line); }
+    function totalVisible() { return lineCount.value - (hiddenPrefix ? hiddenPrefix.sum[hiddenPrefix.sum.length - 1] : 0); }
+
+    function updateSpacer() {
+      if (!hiddenPrefix) rebuildVisibleIndex();
+      const th = totalVisible() * LINE_H;
+      scale = th > MAX_SPACER_H ? th / MAX_SPACER_H : 1;
+      spacerH.value = Math.min(th, MAX_SPACER_H);
+    }
+
+    function lineAt(n) {
+      const o = offsets.value, t = props.text;
+      const start = o[n], end = n + 1 < o.length ? o[n + 1] : t.length;
+      return t.slice(start, end).replace(/\r?\n$/, '');
+    }
+
+    function render() {
+      const el = wrap.value;
+      if (!el || !lineCount.value) { visible.value = []; return; }
+      if (!hiddenPrefix) rebuildVisibleIndex();
+      const firstVis = Math.max(0, Math.floor(el.scrollTop * scale / LINE_H) - BUFFER);
+      const rowsWanted = Math.ceil(el.clientHeight / LINE_H) + BUFFER * 2;
+      // 可见行序号 → 物理行号（跳过隐藏区间）
+      const { merged } = hiddenPrefix;
+      const out = [];
+      // 二分定位 firstVis 对应物理行
+      let lo = 0, hi = lineCount.value - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (visibleRowOf(mid) < firstVis) lo = mid + 1; else hi = mid - 1;
+      }
+      let phys = lo, mi = 0;
+      // mi 推进到第一个右端 >= phys 的隐藏区间
+      while (mi < merged.length && merged[mi][1] < phys) mi++;
+      while (out.length < rowsWanted && phys < lineCount.value) {
+        const inside = mi < merged.length && phys >= merged[mi][0] && phys <= merged[mi][1];
+        if (phys > merged[mi]?.[1] && mi < merged.length) mi++;
+        if (!inside) {
+          const f = foldOf.get(phys);
+          const folded = foldedSet.has(phys);
+          let html = highlight(lineAt(phys));
+          if (folded) {
+            html += '<span class="j-fold-mark"> … ' + f.children.toLocaleString() + ' 项 … ' +
+                    lineAt(f.close).trim() + '</span>';
+          }
+          out.push({
+            key: phys,
+            no: phys + 1,
+            html,
+            err: phys === errLine,
+            foldable: !!f,
+            foldIdx: phys,
+            folded,
+          });
+        }
+        phys++;
+      }
+      visible.value = out;
+      sliceTop.value = firstVis * LINE_H / scale;
+    }
+
+    function toggleFold(openLine) {
+      if (foldedSet.has(openLine)) foldedSet.delete(openLine);
+      else foldedSet.add(openLine);
+      hiddenPrefix = null;
+      updateSpacer();
+      render();
+    }
+
+    /** 折叠到第 L 层：深度 >= L-1 的容器收起，更浅的展开（L=1 即全部折叠） */
+    function foldToLevel(L) {
+      for (const open of foldOf.keys()) {
+        const depth = foldDepthCache.get(open) ?? 0;
+        if (depth >= L - 1) foldedSet.add(open);
+        else foldedSet.delete(open);
+      }
+      hiddenPrefix = null;
+      updateSpacer();
+      if (wrap.value) wrap.value.scrollTop = 0;
+      render();
+    }
+    function collapseAll() { foldToLevel(1); }
+
+    function expandLevel(maxDepth) {
+      // maxDepth = -1 全部展开；否则展开 depth <= maxDepth 的节点
+      for (const [open, f] of foldOf.entries()) {
+        const depth = countDepth(open);
+        if (maxDepth < 0 || depth <= maxDepth) foldedSet.delete(open);
+      }
+      hiddenPrefix = null;
+      updateSpacer();
+      render();
+    }
+    function countDepth(open) {
+      return foldDepthCache.get(open) ?? 0;
+    }
+
+    watch(() => props.text, (t) => buildIndex(t));
+    watch(() => props.folds, (f) => {
+      buildFoldsFrom(f);
+      hiddenPrefix = null;
+      updateSpacer(); render();
+    });
+    onMounted(() => {
+      buildIndex(props.text);
+      if (props.folds) { buildFoldsFrom(props.folds); hiddenPrefix = null; updateSpacer(); render(); }
+    });
+
+    function onScroll() {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; render(); });
+    }
+
+    return { wrap, visible, sliceTop, spacerH, lnW, onScroll, toggleFold, collapseAll, expandLevel, foldToLevel };
+  }
+});
+
+app.mount('#app');
+</script>
+</body>
+</html>

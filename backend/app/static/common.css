@@ -1,0 +1,103 @@
+/* 图片转文档 / JSON 工具 共享设计系统：容器、导航、卡片、按钮、提示、上传区 */
+
+:root {
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --ink: #1f2430;
+  --ink-2: #5c6470;
+  --ink-3: #9aa1ac;
+  --line: #e4e7ec;
+  --accent: #4f6ef7;
+  --accent-deep: #3b56d9;
+  --accent-soft: #eef1fe;
+  --green: #17954c;
+  --green-soft: #e8f7ef;
+  --amber: #b25e09;
+  --amber-soft: #fdf3e5;
+  --red: #d64545;
+  --red-soft: #fdf0f0;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 8px 24px -12px rgba(16,24,40,.12);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* 两个页面恒定预留滚动条空间：内容长短变化/页面切换时视口有效宽度不变，
+   消除"一切换就像缩了一下"的跳变（scrollbar-gutter 在视口上不完全生效，用 overflow-y: scroll 兜底） */
+html { overflow-y: scroll; scrollbar-gutter: stable; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--ink); line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* 两个页面完全一致的容器：宽度、内边距统一，切换无跳变 */
+.wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 80px; }
+
+/* 顶部导航 */
+nav.tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 22px; }
+nav.tabs a {
+  text-decoration: none; color: var(--ink-2); font-size: 14px; font-weight: 600;
+  padding: 7px 18px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+  transition: all .12s;
+}
+nav.tabs a:hover { border-color: #aab6e8; }
+nav.tabs a.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 页头 */
+header.hero { text-align: center; margin-bottom: 22px; }
+.logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; }
+.logo .mark {
+  width: 38px; height: 38px; border-radius: 10px; background: var(--accent);
+  color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 19px;
+}
+.hero p { color: var(--ink-2); margin-top: 8px; font-size: 14.5px; }
+
+/* 卡片 */
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 22px; margin-bottom: 18px;
+}
+.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.card h2 .step {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-deep);
+  font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+}
+
+/* 按钮 */
+.btn {
+  border: none; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer;
+  padding: 9px 20px; transition: all .12s;
+}
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-deep); }
+.btn-ghost { background: #fff; color: var(--ink-2); border: 1px solid var(--line); }
+.btn-ghost:hover:not(:disabled) { border-color: #aab6e8; color: var(--accent-deep); }
+
+.spinner {
+  width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
+  border-radius: 50%; display: inline-block; vertical-align: -2px; margin-right: 8px;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 提示条 */
+.alert { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; margin-top: 12px; }
+.alert.err { background: var(--red-soft); color: var(--red); border: 1px solid #f5d5d5; }
+.alert.ok { background: var(--green-soft); color: var(--green); border: 1px solid #c8ead8; }
+
+/* 统计行 */
+.stats { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-2); margin-top: 12px; }
+.stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* 上传/拖放区（两个页面同款） */
+.dropzone {
+  border: 2px dashed #ccd2dd; border-radius: 12px; padding: 14px 20px; text-align: center;
+  color: var(--ink-3); font-size: 13px; cursor: pointer; transition: all .15s ease; background: #fafbfc;
+  margin-top: 10px;
+}
+.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); }
+
+footer { text-align: center; color: var(--ink-3); font-size: 12.5px; margin-top: 26px; }

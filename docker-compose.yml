@@ -1,0 +1,18 @@
+services:
+  app:
+    build: ./backend
+    container_name: image-conversion
+    ports:
+      - "8300:8300"
+    volumes:
+      # 转换任务文件持久化（容器重建不丢失）
+      - ./data:/app/data
+    restart: unless-stopped
+    # OCR 推理 + 模型常驻约需 1~1.5GB 内存，服务器建议 >= 2GB
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s

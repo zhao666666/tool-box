@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图片转文档 · OCR 识别转换</title>
+<script src="https://unpkg.com/vue@3.4.38/dist/vue.global.prod.js"></script>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  /* 图片工具专属样式（容器/导航/卡片/按钮等共享样式见 common.css） */
+
+  /* 大号上传区（带图标与说明） */
+  .dropzone.big { padding: 36px 20px; }
+  .dropzone .icon { font-size: 34px; margin-bottom: 6px; }
+  .dropzone .t { font-weight: 600; color: var(--ink); }
+  .dropzone .s { color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+
+  .filelist { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .fileitem {
+    display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  }
+  .fileitem img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #f0f1f3; }
+  .fileitem .name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fileitem .size { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+  .fileitem .del {
+    border: none; background: none; color: var(--ink-3); font-size: 17px; cursor: pointer; padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .fileitem .del:hover { color: var(--red); background: #fdf0f0; }
+
+  /* 格式选择 */
+  .formats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .fmt {
+    border: 1.5px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer;
+    transition: all .12s ease; background: #fff;
+  }
+  .fmt:hover { border-color: #aab6e8; }
+  .fmt.active { border-color: var(--accent); background: var(--accent-soft); }
+  .fmt .ext { font-weight: 700; font-size: 14.5px; }
+  .fmt .desc { color: var(--ink-2); font-size: 12.5px; margin-top: 2px; }
+  .fmt.active .ext { color: var(--accent-deep); }
+
+  .actions { display: flex; justify-content: center; margin-top: 4px; }
+  .btn-primary.big { font-size: 15.5px; border-radius: 10px; padding: 12px 46px; }
+
+  /* 结果 */
+  .badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; font-weight: 600; }
+  .badge.text { background: var(--accent-soft); color: var(--accent-deep); }
+  .badge.table { background: var(--green-soft); color: var(--green); }
+  .pageblock { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .pageblock .ph {
+    display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #fafbfc;
+    border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2);
+  }
+  .preview {
+    padding: 12px 14px; max-height: 180px; overflow: auto; font-size: 13.5px; color: var(--ink-2);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .dl {
+    display: block; text-align: center; margin-top: 18px; padding: 12px; border-radius: 10px;
+    background: var(--green); color: #fff; text-decoration: none; font-weight: 600; font-size: 15.5px;
+  }
+  .dl:hover { filter: brightness(.94); }
+
+  .hint { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; text-align: center; }
+</style>
+</style>
+</head>
+<body>
+<div id="app" class="wrap">
+  <nav class="tabs">
+    <a href="/" class="active">图片转文档</a>
+    <a href="/json">JSON 工具</a>
+  </nav>
+  <header class="hero">
+    <div class="logo"><span class="mark">⇄</span>图片转文档</div>
+    <p>上传图片，本地 OCR 识别，转换为 Word / Excel / 可搜索 PDF / TXT / Markdown</p>
+  </header>
+
+  <section class="card">
+    <h2><span class="step">1</span>上传图片</h2>
+    <div class="dropzone big" :class="{ over: dragging }"
+         @click="fileInput?.click()"
+         @dragover.prevent="dragging = true"
+         @dragleave.prevent="dragging = false"
+         @drop.prevent="onDrop">
+      <div class="icon">🖼️</div>
+      <div class="t">点击选择或拖拽图片到此处</div>
+      <div class="s">支持 png / jpg / jpeg / webp / bmp / tiff，最多 20 张，单张 ≤ 30MB</div>
+    </div>
+    <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="onPick">
+    <div class="filelist" v-if="files.length">
+      <div class="fileitem" v-for="(f, i) in files" :key="f.id">
+        <img :src="f.url" alt="">
+        <span class="name">{{ i + 1 }}. {{ f.name }}</span>
+        <span class="size">{{ fmtSize(f.size) }}</span>
+        <button class="del" @click="removeFile(i)" title="移除">✕</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>选择目标格式</h2>
+    <div class="formats">
+      <div class="fmt" v-for="f in formats" :key="f.ext"
+           :class="{ active: target === f.ext }" @click="target = f.ext">
+        <div class="ext">{{ f.label }}</div>
+        <div class="desc">{{ f.desc }}</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <button class="btn btn-primary big" :disabled="!canConvert || loading" @click="convert">
+        <span v-if="loading" class="spinner"></span>{{ loading ? '识别转换中…' : '开始转换' }}
+      </button>
+    </div>
+    <div class="hint">多张图片将按顺序合并为一个文档 · 识别在本地完成，图片不会上传到外部</div>
+    <div class="alert err" v-if="error">{{ error }}</div>
+  </section>
+
+  <section class="card" v-if="result">
+    <h2><span class="step">3</span>转换结果</h2>
+    <div class="pageblock" v-for="p in result.pages" :key="p.index" style="margin-bottom: 12px;">
+      <div class="ph">
+        <span class="badge" :class="p.kind">{{ p.kind === 'table' ? '表格' : '文本' }}</span>
+        <span>第 {{ p.index + 1 }} 张图片</span>
+      </div>
+      <div class="preview">{{ p.text || '（未识别到内容）' }}</div>
+    </div>
+    <a class="dl" :href="result.download_url" :download="result.filename">⬇ 下载 {{ result.filename }}</a>
+  </section>
+
+  <footer>本地 OCR 引擎：RapidOCR · 支持有框线表格识别 · 无框线表格建议转 Word/PDF</footer>
+</div>
+
+<script>
+const { createApp, ref, computed } = Vue;
+
+createApp({
+  setup() {
+    const files = ref([]);
+    const dragging = ref(false);
+    const fileInput = ref(null);
+    const target = ref('docx');
+    const loading = ref(false);
+    const error = ref('');
+    const result = ref(null);
+    let uid = 0;
+
+    const formats = [
+      { ext: 'docx', label: 'Word (.docx)', desc: '可编辑，段落与表格' },
+      { ext: 'pdf',  label: 'PDF（可搜索）', desc: '保留原图，可复制搜索' },
+      { ext: 'xlsx', label: 'Excel (.xlsx)', desc: '表格转工作表' },
+      { ext: 'txt',  label: 'TXT', desc: '纯文本' },
+      { ext: 'md',   label: 'Markdown', desc: '标题与表格语法' },
+    ];
+
+    const canConvert = computed(() => files.value.length > 0 && target.value);
+
+    function addFiles(list) {
+      error.value = '';
+      for (const file of list) {
+        if (files.value.length >= 20) break;
+        if (!file.type.startsWith('image/')) continue;
+        files.value.push({ id: ++uid, name: file.name, size: file.size, file, url: URL.createObjectURL(file) });
+      }
+    }
+    function onDrop(e) { dragging.value = false; addFiles(e.dataTransfer.files); }
+    function onPick(e) { addFiles(e.target.files); e.target.value = ''; }
+    function removeFile(i) { URL.revokeObjectURL(files.value[i].url); files.value.splice(i, 1); }
+    function fmtSize(n) {
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    async function convert() {
+      loading.value = true;
+      error.value = '';
+      result.value = null;
+      try {
+        const form = new FormData();
+        for (const f of files.value) form.append('files', f.file, f.name);
+        form.append('format', target.value);
+        const res = await fetch('/api/convert', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `转换失败（${res.status}）`);
+        result.value = data;
+      } catch (e) {
+        error.value = e.message || '网络错误，请重试';
+      } finally {
+        loading.value = false;
+      }
+    }
+
+    return { files, dragging, fileInput, target, loading, error, result, formats,
+             canConvert, onDrop, onPick, removeFile, fmtSize, convert };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
