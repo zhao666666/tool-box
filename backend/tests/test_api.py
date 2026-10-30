@@ -43,6 +43,8 @@ def test_convert_text_image_all_formats(fmt):
     dl = client.get(body["download_url"])
     assert dl.status_code == 200
     assert len(dl.content) > 100
+    cd = dl.headers.get("content-disposition", "")
+    assert body["filename"] in cd or "filename*=" in cd
 
 
 @requires_ocr
@@ -86,9 +88,43 @@ def test_convert_rejects_non_image():
     assert res.status_code == 400
 
 
+def test_convert_rejects_exceeding_max_images():
+    files = [("files", (f"img_{i}.png", b"\x89PNG\r\n\x1a\nfake", "image/png")) for i in range(21)]
+    res = client.post("/api/convert", files=files, data={"format": "docx"})
+    assert res.status_code == 400
+    assert "超过 20 张" in res.text
+
+
+def test_convert_rejects_oversized_image():
+    large_data = b"0" * (30 * 1024 * 1024 + 1)
+    res = client.post("/api/convert",
+                      files={"files": ("large.png", large_data, "image/png")},
+                      data={"format": "docx"})
+    assert res.status_code == 400
+    assert "超过 30MB 限制" in res.text
+
+
 def test_download_not_found():
     assert client.get("/api/download/000000000000").status_code == 404
     assert client.get("/api/download/bad-id!").status_code == 400
+
+
+def test_download_friendly_filename_with_meta(monkeypatch, tmp_path):
+    from app.api import routes
+    fake_jobs = tmp_path / "jobs"
+    fake_jobs.mkdir()
+    monkeypatch.setattr(routes, "DATA_DIR", fake_jobs)
+
+    job_id = "1234567890ab"
+    job_dir = fake_jobs / job_id
+    job_dir.mkdir()
+    (job_dir / "output.docx").write_bytes(b"dummy")
+    (job_dir / "meta.json").write_text('{"filename": "年度报告.docx"}', encoding="utf-8")
+
+    res = client.get(f"/api/download/{job_id}")
+    assert res.status_code == 200
+    cd = res.headers.get("content-disposition", "")
+    assert "年度报告.docx" in cd or "filename*=" in cd
 
 
 def test_json_tool_pages_served():

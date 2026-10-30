@@ -34,23 +34,32 @@ def _add_images(ws, images: list[PageImage], start_row: int) -> int:
 
 
 def _fill_table_sheet(ws, table, extra_before, extra_after) -> None:
+    # 表格上方文字（医院抬头、日期等）写在表格之前的行，与 docx/pdf 行为一致
+    base = 0  # 表格整体下移的行数
+    for item in extra_before:
+        if isinstance(item, PageImage):
+            continue
+        c = ws.cell(row=base + 1, column=1, value=item.text)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        base += 1
+
     # 先写全部值，再做合并：合并后非左上角坐标变为只读 MergedCell
     for cell in table.cells:
-        ws.cell(row=cell.row + 1, column=cell.col + 1, value=cell.text)
+        ws.cell(row=cell.row + 1 + base, column=cell.col + 1, value=cell.text)
 
     merged_coords: set[tuple[int, int]] = set()
     for cell in table.cells:
         if cell.rowspan <= 1 and cell.colspan <= 1:
             continue
         region = {(r, c)
-                  for r in range(cell.row + 1, cell.row + 1 + cell.rowspan)
+                  for r in range(cell.row + 1 + base, cell.row + 1 + cell.rowspan + base)
                   for c in range(cell.col + 1, cell.col + 1 + cell.colspan)}
         if merged_coords & region:  # 防御：跳过与其他区域重叠的合并
             continue
         merged_coords |= region
         ws.merge_cells(
-            start_row=cell.row + 1, start_column=cell.col + 1,
-            end_row=cell.row + cell.rowspan, end_column=cell.col + cell.colspan)
+            start_row=cell.row + 1 + base, start_column=cell.col + 1,
+            end_row=cell.row + cell.rowspan + base, end_column=cell.col + cell.colspan)
 
     # 列宽按检测到的网格宽度比例分配（像素宽 → 字符宽，1字符≈7px）
     if table.col_widths:
@@ -64,14 +73,14 @@ def _fill_table_sheet(ws, table, extra_before, extra_after) -> None:
 
     # 表头行加粗 + 居中
     for col in range(1, table.n_cols + 1):
-        hc = ws.cell(row=1, column=col)
+        hc = ws.cell(row=1 + base, column=col)
         header_font = copy(hc.font)
         header_font.bold = True
         hc.font = header_font
         hc.alignment = Alignment(horizontal="center", vertical="center")
 
-    # 表格之外的文字（医院抬头、日期等）与 logo 图片追加在表格下方
-    row = table.n_rows + 2
+    # 表格之外的文字（落款日期等）追加在表格下方
+    row = base + table.n_rows + 2
     for item in extra_after:
         if isinstance(item, PageImage):
             continue

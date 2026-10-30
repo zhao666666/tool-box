@@ -1,12 +1,12 @@
-/* 图片转文档 / JSON 工具 共享设计系统：容器、导航、卡片、按钮、提示、上传区 */
+/* 全站共享设计系统：容器、导航、卡片、按钮、提示、上传区 */
 
 :root {
-  --bg: #f4f5f7;
+  --bg: #f5f5f7;
   --card: #ffffff;
-  --ink: #1f2430;
-  --ink-2: #5c6470;
-  --ink-3: #9aa1ac;
-  --line: #e4e7ec;
+  --ink: #1d1d1f;
+  --ink-2: #6e6e73;
+  --ink-3: #8e8e93;
+  --line: #e5e5ea;
   --accent: #4f6ef7;
   --accent-deep: #3b56d9;
   --accent-soft: #eef1fe;
@@ -16,8 +16,14 @@
   --amber-soft: #fdf3e5;
   --red: #d64545;
   --red-soft: #fdf0f0;
-  --radius: 14px;
-  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 8px 24px -12px rgba(16,24,40,.12);
+  --radius: 24px;
+  --shadow: 0 2px 8px rgba(0,0,0,.04), 0 18px 40px -28px rgba(0,0,0,.18);
+  --fill: rgba(120,120,128,.10);
+  --glass-bg: rgba(255,255,255,.96);
+  --glass-border: rgba(120,120,128,.16);
+  --glass-blur: blur(20px) saturate(1.4);
+  --glass-control-bg: rgba(255,255,255,.96);
+  --glass-control-border: rgba(120,120,128,.16);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -28,53 +34,77 @@ html { overflow-y: scroll; scrollbar-gutter: stable; }
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  background: var(--bg); color: var(--ink); line-height: 1.6;
+  background: var(--bg);
+  background-attachment: fixed;
+  color: var(--ink); line-height: 1.55;
   min-height: 100vh;
 }
 
-/* 两个页面完全一致的容器：宽度、内边距统一，切换无跳变 */
-.wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 80px; }
-
-/* 顶部导航 */
-nav.tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 22px; }
-nav.tabs a {
-  text-decoration: none; color: var(--ink-2); font-size: 14px; font-weight: 600;
-  padding: 7px 18px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
-  transition: all .12s;
+/* 工具页统一容器：宽屏利用更多横向空间；只有编辑类页面显式使用全高布局 */
+.wrap {
+  width: min(100%, 1680px); max-width: 1680px; margin: 0 auto;
+  padding: 24px clamp(20px, 3vw, 44px) 28px;
 }
-nav.tabs a:hover { border-color: #aab6e8; }
+@media (max-width: 760px) { .wrap { padding: 18px 18px 22px; } }
+
+/* JSON / Markdown 是持续编辑工作台，需要吃掉剩余视口高度；
+   其他工具页保持内容自适应，避免把空白推进卡片内部 */
+.editor-shell {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column;
+}
+.editor-shell > .workspace { flex: 1 1 auto; }
+
+/* 顶部导航：浅色胶囊，保留当前页的蓝色状态 */
+nav.tabs {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 28px; padding: 5px; width: max-content; max-width: 100%;
+  margin-inline: auto; border-radius: 999px; background: var(--glass-bg);
+  border: 1px solid var(--glass-border); box-shadow: var(--shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+}
+/* 宽屏导航更靠近工具区，减少纵向装饰性留白 */
+@media (min-width: 1280px) { nav.tabs { margin-bottom: 22px; } }
+nav.tabs a {
+  text-decoration: none; color: var(--ink-2); font-size: 14px; font-weight: 500;
+  min-height: 38px; display: inline-flex; align-items: center; padding: 8px 18px;
+  border-radius: 999px; border: 1px solid transparent; transition: all .18s ease;
+}
+nav.tabs a:hover { color: var(--ink); background: var(--fill); }
 nav.tabs a.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-/* 页头 */
-header.hero { text-align: center; margin-bottom: 22px; }
-.logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; }
-.logo .mark {
-  width: 38px; height: 38px; border-radius: 10px; background: var(--accent);
-  color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 19px;
-}
-.hero p { color: var(--ink-2); margin-top: 8px; font-size: 14.5px; }
-
-/* 卡片 */
+/* 统一窗口卡片：白底、大圆角、轻阴影；壁纸模式下才启用玻璃质感 */
 .card {
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 22px; margin-bottom: 18px;
+  background: var(--card);
+  border: 1px solid rgba(0,0,0,.05);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 24px; margin-bottom: 20px;
 }
-.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.card h2 { font-size: 17px; font-weight: 620; letter-spacing: -.012em; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
 .card h2 .step {
-  width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-deep);
-  font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+  width: 28px; height: 28px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-deep);
+  font-size: 13px; display: inline-flex; align-items: center; justify-content: center; font-weight: 650;
 }
 
 /* 按钮 */
 .btn {
-  border: none; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer;
-  padding: 9px 20px; transition: all .12s;
+  border: none; border-radius: 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+  min-height: 44px; padding: 10px 20px; transition: all .18s ease;
 }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: var(--accent-deep); }
-.btn-ghost { background: #fff; color: var(--ink-2); border: 1px solid var(--line); }
-.btn-ghost:hover:not(:disabled) { border-color: #aab6e8; color: var(--accent-deep); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-deep); transform: translateY(-1px); }
+.btn-ghost {
+  background: var(--glass-control-bg); color: var(--ink); border: 1px solid var(--glass-control-border);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+}
+.btn-ghost:hover:not(:disabled) {
+  border-color: rgba(120,120,128,.28); background: rgba(255,255,255,1);
+}
+.btn:focus-visible, nav.tabs a:focus-visible, button:focus-visible,
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid rgba(79,110,247,.28); outline-offset: 2px;
+}
 
 .spinner {
   width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
@@ -94,10 +124,26 @@ header.hero { text-align: center; margin-bottom: 22px; }
 
 /* 上传/拖放区（两个页面同款） */
 .dropzone {
-  border: 2px dashed #ccd2dd; border-radius: 12px; padding: 14px 20px; text-align: center;
-  color: var(--ink-3); font-size: 13px; cursor: pointer; transition: all .15s ease; background: #fafbfc;
-  margin-top: 10px;
+  border: 1.5px dashed #c8c8cf; border-radius: 18px; padding: 16px 20px; text-align: center;
+  color: var(--ink-3); font-size: 13px; cursor: pointer; transition: all .18s ease;
+  background: #fafafa; margin-top: 10px;
 }
 .dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); }
 
-footer { text-align: center; color: var(--ink-3); font-size: 12.5px; margin-top: 26px; }
+footer { text-align: center; color: var(--ink-3); font-size: 12.5px; margin-top: 20px; }
+.editor-shell > footer:last-child { margin-top: auto; padding-top: 12px; }
+
+/* 工具页壁纸模式：首页上传壁纸后（wallpaper.js 读取 toolbox.home 配置），
+   各工具页铺同一壁纸 + 与首页一致的暗色渐变遮罩（无白色纱罩）；
+   玻璃卡片加浓一档、页头/页脚文字切白色保证可读 */
+body.wp-on { background: var(--wp, var(--bg)) center / cover no-repeat fixed; }
+body.wp-on::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, rgba(10,12,24,.42), rgba(10,12,24,.58));
+}
+body.wp-on .card {
+  background: rgba(255,255,255,.76);
+  backdrop-filter: blur(24px) saturate(1.35); -webkit-backdrop-filter: blur(24px) saturate(1.35);
+  border-color: rgba(255,255,255,.48);
+}
+body.wp-on footer { color: rgba(255,255,255,.72); }

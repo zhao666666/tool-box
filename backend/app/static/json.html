@@ -3,39 +3,89 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>JSON 工具 · 格式化 / 压缩 / 渲染</title>
-<script src="https://unpkg.com/vue@3.4.38/dist/vue.global.prod.js"></script>
+<title>ToolBox · JSON 工具</title>
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/shared.js"></script>
 <link rel="stylesheet" href="/static/common.css">
+<script src="/static/wallpaper.js" defer></script>
 <style>
   /* JSON 工具专属样式（容器/导航/卡片/按钮等共享样式见 common.css） */
 
   textarea.input {
-    width: 100%; min-height: 170px; resize: vertical; border: 1.5px solid var(--line);
-    border-radius: 10px; padding: 12px 14px; font: 12.5px/1.55 "SF Mono", Menlo, Consolas, monospace;
-    color: var(--ink); background: #fafbfc; outline: none;
+    width: 100%; min-height: 240px; resize: vertical; border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px 16px; font: 12.5px/1.62 "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink); background: #fff; outline: none; transition: border-color .18s, box-shadow .18s;
   }
-  textarea.input:focus { border-color: var(--accent); background: #fff; }
+  textarea.input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
   .indent-pick { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
   .indent-pick select { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 13px; }
   .spacer { flex: 1; }
   .alert.err { font-family: Menlo, monospace; }
 
-  .out-tabs { display: flex; gap: 6px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  /* 顶栏：导航居中 + 全局布局开关靠右 */
+  .topbar { position: relative; margin-bottom: 28px; }
+  .topbar nav.tabs { margin-bottom: 0; }
+  .layout-switch {
+    position: absolute; right: 0; top: 4px; display: flex; gap: 2px; padding: 3px;
+    border-radius: 14px; background: var(--fill);
+  }
+  .layout-switch button {
+    border: none; background: transparent; min-height: 44px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+    color: var(--ink-2); cursor: pointer; border-radius: 11px; transition: all .18s ease;
+  }
+  .layout-switch button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.10); }
+  @media (max-width: 760px) {
+    .layout-switch { position: static; transform: none; margin: 10px auto 0; }
+  }
+
+  /* 工作区：默认上下（1 输入+操作 → 2 结果）；左右模式 = 左列输入、右列结果。
+     容器宽度由 common.css 的 .wrap 统一控制，与图片页一致，切换无跳变 */
+  .workspace { display: flex; flex-direction: column; gap: 20px; }
+  .workspace .card { margin-bottom: 0; }
+  .workspace:not(.workspace-h) > .card:last-child {
+    flex: 1 1 auto; display: flex; flex-direction: column;
+  }
+  .workspace:not(.workspace-h) > .card:last-child > .code-wrap,
+  .workspace:not(.workspace-h) > .card:last-child > .empty-hint {
+    height: auto; flex: 1 1 auto;
+  }
+  .workspace-h { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; align-items: stretch; }
+  .workspace-h > .card { display: flex; flex-direction: column; }
+  .workspace-h > .card > .input { flex: 1 1 auto; }
+  @media (max-width: 960px) {
+  .workspace-h { grid-template-columns: 1fr; }
+  .workspace-h > .card { min-height: 0; }
+  }
+
+  /* 代码窗口与空态固定视口高度：绝不随内容撑开（否则百万行内容会把容器撑到
+     数千万像素高、一次性渲染上百万行，导致页面冻结崩溃） */
+  .code-wrap, .empty-hint { height: max(420px, calc(100vh - 380px)); }
+  .workspace-h > .card > .code-wrap,
+  .workspace-h > .card > .empty-hint { height: auto; flex: 1 1 auto; }
+  .empty-hint {
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px dashed #c8c8cf; border-radius: 16px; color: var(--ink-3);
+    font-size: 13.5px; background: #fafafa;
+  }
+
+  .out-tabs { display: flex; gap: 12px; margin-bottom: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .out-tabs > span { font-size: 13px; color: var(--ink-2); font-weight: 550; }
+  .out-tabs .btn { min-height: 44px; padding: 8px 14px; font-size: 13px; }
   .out-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
   /* 虚拟滚动代码视图 */
   .code-wrap {
-    border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe;
-    height: 540px; overflow: auto; font: 12.5px/21px "SF Mono", Menlo, Consolas, monospace;
+    border: 1px solid var(--line); border-radius: 16px; background: #fbfbfd;
+    overflow: auto; font: 12.5px/21px "SF Mono", Menlo, Consolas, monospace;
     white-space: pre; overscroll-behavior: contain;
   }
   .code-row { display: flex; height: 21px; }
   .code-row:hover { background: #f0f3fb; }
   .ln {
     position: sticky; left: 0; z-index: 1; flex: none; width: 56px; text-align: right;
-    padding-right: 10px; color: var(--ink-3); background: #fbfcfe; user-select: none;
+    padding-right: 10px; color: var(--ink-3); background: #fbfbfd; user-select: none;
     border-right: 1px solid var(--line); font-variant-numeric: tabular-nums;
   }
   .tw {
@@ -54,71 +104,76 @@
 </style>
 </head>
 <body>
-<div id="app" class="wrap">
-  <nav class="tabs">
-    <a href="/">图片转文档</a>
-    <a href="/json" class="active">JSON 工具</a>
-  </nav>
+<div id="app" class="wrap editor-shell">
+  <div class="topbar">
+    <nav class="tabs">
+      <a href="/">首页</a>
+      <a href="/document">文档工具</a>
+      <a href="/json" class="active">JSON 工具</a>
+      <a href="/devtools">开发工具</a>
+      <a href="/timer">专注计时器</a>
+    </nav>
+    <div class="layout-switch" title="全局布局：输入与输出的排列方式">
+      <button :class="{on: layout==='h'}" @click="setLayout('h')">左右</button>
+      <button :class="{on: layout==='v'}" @click="setLayout('v')">上下</button>
+    </div>
+  </div>
 
-  <header class="hero">
-    <div class="logo"><span class="mark">{ }</span>JSON 工具</div>
-    <p>大 JSON 本地格式化 / 压缩 / 可折叠渲染 —— 虚拟滚动 + Web Worker，几十 MB 也不卡</p>
-  </header>
-
-  <section class="card">
-    <h2>输入</h2>
-    <textarea class="input" v-model="draft" @paste="onPaste" placeholder='粘贴 JSON 字符串，或拖入 .json 文件…（大内容自动转为内存模式，避免卡顿）' spellcheck="false"></textarea>
-    <div class="alert ok" v-if="memoryMode" style="margin-top:10px">
-      📦 内存模式：已加载 <b>{{ fmtSize(sourceLen) }}</b> 完整内容（预览只显示前 {{ fmtSize(PREVIEW_LIMIT) }}，操作均针对完整内容；编辑预览框会切换回手动输入）
-    </div>
-    <div class="dropzone" :class="{over: dragging}" @click="fileInput?.click()"
-         @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="onDrop">
-      拖拽 .json / .txt 文件到此处（≤ 100MB）
-    </div>
-    <input ref="fileInput" type="file" accept=".json,.txt,application/json,text/plain" hidden @change="onPick">
-  </section>
-
-  <section class="card">
-    <div class="actions">
-      <button class="btn btn-primary" :disabled="busy || !inputReady" @click="run('format')">格式化</button>
-      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('minify')">压缩</button>
-      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('validate')">校验</button>
-      <span class="indent-pick">缩进
-        <select v-model.number="indent">
-          <option :value="2">2 空格</option>
-          <option :value="4">4 空格</option>
-        </select>
-      </span>
-      <span class="spacer"></span>
-      <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="clearInput">清空</button>
-    </div>
-    <div class="stats" v-if="stats">
-      <span>输入 <b>{{ fmtSize(stats.inputSize) }}</b></span>
-      <span v-if="stats.outputSize">输出 <b>{{ fmtSize(stats.outputSize) }}</b></span>
-      <span v-if="resultLines">行数 <b>{{ resultLines.toLocaleString() }}</b></span>
-      <span>耗时 <b>{{ stats.elapsedMs }} ms</b></span>
-    </div>
-    <div class="alert err" v-if="error">
-      ❌ {{ error.message }}<template v-if="error.error && error.error.line">（第 {{ error.error.line }} 行 第 {{ error.error.column }} 列）</template>
-    </div>
-    <div class="alert ok" v-if="okMsg">✓ {{ okMsg }}</div>
-    <div class="stats" v-if="busy"><span style="color:var(--accent-deep)">处理中…（大文件首次解析需要几秒）</span></div>
-  </section>
-
-  <section class="card" v-if="outputText">
-    <div class="out-tabs">
-      <span style="font-size:13px;color:var(--ink-2);padding:6px 0">代码视图 · 点击 ▾/▸ 折叠或展开节点</span>
-      <span class="spacer" style="flex:1"></span>
-      <div class="out-actions">
-        <button class="btn btn-ghost" @click="$refs.codeview?.foldToLevel(2)">折叠到第2层</button>
-        <button class="btn btn-ghost" @click="$refs.codeview?.collapseAll()">全部折叠</button>
-        <button class="btn btn-ghost" @click="$refs.codeview?.expandLevel(-1)">全部展开</button>
-        <button class="btn btn-ghost" @click="copyResult">复制结果</button>
-        <button class="btn btn-primary" @click="downloadResult">下载结果</button>
+  <div class="workspace" :class="{ 'workspace-h': layout === 'h' }">
+    <section class="card">
+      <h2><span class="step">1</span>输入</h2>
+      <textarea class="input" v-model="draft" @paste="onPaste" placeholder='粘贴 JSON 字符串，或拖入 .json 文件…（大内容自动转为内存模式，避免卡顿）' spellcheck="false"></textarea>
+      <div class="actions">
+        <button class="btn btn-primary" :disabled="busy || !inputReady" @click="run('format')">格式化</button>
+        <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('minify')">压缩</button>
+        <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="run('validate')">校验</button>
+        <span class="indent-pick">缩进
+          <select v-model.number="indent">
+            <option :value="2">2 空格</option>
+            <option :value="4">4 空格</option>
+          </select>
+        </span>
+        <button class="btn btn-ghost" :disabled="busy || !inputReady" @click="clearInput" style="margin-left:auto">清空</button>
       </div>
-    </div>
-    <code-view ref="codeview" :text="outputText" :folds="folds"></code-view>
-  </section>
+      <div class="alert ok" v-if="memoryMode" style="margin-top:10px">
+        📦 内存模式：已加载 <b>{{ fmtSize(sourceLen) }}</b> 完整内容（预览只显示前 {{ fmtSize(PREVIEW_LIMIT) }}，操作均针对完整内容；编辑预览框会切换回手动输入）
+      </div>
+      <div class="stats" v-if="stats">
+        <span>输入 <b>{{ fmtSize(stats.inputSize) }}</b></span>
+        <span v-if="stats.outputSize">输出 <b>{{ fmtSize(stats.outputSize) }}</b></span>
+        <span v-if="resultLines">行数 <b>{{ resultLines.toLocaleString() }}</b></span>
+        <span>耗时 <b>{{ stats.elapsedMs }} ms</b></span>
+      </div>
+      <div class="alert err" v-if="error">
+        ❌ {{ error.message }}<template v-if="error.error && error.error.line">（第 {{ error.error.line }} 行 第 {{ error.error.column }} 列）</template>
+      </div>
+      <div class="alert ok" v-if="okMsg">✓ {{ okMsg }}</div>
+      <div class="stats" v-if="busy"><span style="color:var(--accent-deep)">处理中…（大文件首次解析需要几秒）</span></div>
+      <div class="dropzone" :class="{over: dragging}" @click="fileInput?.click()"
+           @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="onDrop">
+        拖拽 .json / .txt 文件到此处（≤ 100MB）
+      </div>
+      <input ref="fileInput" type="file" accept=".json,.txt,application/json,text/plain" hidden @change="onPick">
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span>结果</h2>
+      <template v-if="outputText">
+        <div class="out-tabs">
+          <span style="font-size:13px;color:var(--ink-2)">代码视图 · 点击 ▾/▸ 折叠或展开</span>
+          <div class="out-actions">
+            <button class="btn btn-ghost" @click="$refs.codeview?.foldToLevel(2)">折叠到第2层</button>
+            <button class="btn btn-ghost" @click="$refs.codeview?.collapseAll()">全部折叠</button>
+            <button class="btn btn-ghost" @click="$refs.codeview?.expandLevel(-1)">全部展开</button>
+            <button class="btn btn-ghost" @click="copyResult">复制结果</button>
+            <button class="btn btn-primary" @click="downloadResult">下载结果</button>
+          </div>
+        </div>
+        <code-view ref="codeview" :text="outputText" :folds="folds"></code-view>
+      </template>
+      <div v-else class="empty-hint">格式化 / 压缩 / 校验后的结果将显示在这里</div>
+    </section>
+  </div>
 
   <footer>全部处理在浏览器本地完成，JSON 不会上传到任何服务器</footer>
 </div>
@@ -134,10 +189,17 @@ worker.onmessage = (ev) => {
   const p = pending.get(ev.data.id);
   if (p) { pending.delete(ev.data.id); p.resolve(ev.data); }
 };
+worker.onerror = (err) => {
+  toast('Worker 加载/执行失败：' + (err.message || '未知错误'));
+  for (const [, p] of pending) {
+    p.reject(err);
+  }
+  pending.clear();
+};
 function callWorker(cmd, text, indent) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const id = ++workerSeq;
-    pending.set(id, { resolve });
+    pending.set(id, { resolve, reject });
     worker.postMessage({ id, cmd, text, indent });
   });
 }
@@ -157,6 +219,12 @@ const app = createApp({
     const folds = ref(null);  // 折叠索引 [openLine, closeLine, childCount, depth, ...]
     const dragging = ref(false);
     const fileInput = ref(null);
+    // 布局：h=左右（宽屏默认），v=上下；选择持久化
+    const layout = ref(localStorage.getItem('toolbox.json.layout') || 'h');
+    function setLayout(l) {
+      layout.value = l;
+      localStorage.setItem('toolbox.json.layout', l);
+    }
     let seq = 0;
 
     // 真正参与操作的输入：内存模式取完整内容；用户编辑过预览则用编辑内容
@@ -174,12 +242,7 @@ const app = createApp({
 
     const resultLines = computed(() => outputText.value ? (outputText.value.match(/\n/g) || []).length + 1 : 0);
 
-    function fmtSize(n) {
-      if (n == null) return '';
-      if (n < 1024) return n + ' B';
-      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-      return (n / 1024 / 1024).toFixed(2) + ' MB';
-    }
+
 
     /** 大内容进内存模式：完整内容存变量，textarea 只放预览 */
     function enterMemoryMode(text, label) {
@@ -259,14 +322,15 @@ const app = createApp({
     function downloadResult() {
       const blob = new Blob([outputText.value], { type: 'application/json' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(blob);
+      a.href = url;
       a.download = outputText.value.length < sourceText().length ? 'minified.json' : 'formatted.json';
       a.click();
-      URL.revokeObjectURL(a.href);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
     return { draft, PREVIEW_LIMIT, memoryMode, sourceLen, inputReady, indent, busy, error, okMsg, stats,
-             outputText, folds, dragging, fileInput, resultLines,
+             outputText, folds, layout, setLayout, dragging, fileInput, resultLines,
              fmtSize, onPaste, onDrop, onPick, run, clearInput, copyResult, downloadResult };
   }
 });
@@ -309,7 +373,7 @@ app.component('code-view', {
     let errLine = -1;
 
     const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
-    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    const esc = escapeHtml;
     function highlight(line) {
       if (line.length > MAX_LINE) line = line.slice(0, MAX_LINE) + ' …（超长行已截断显示，完整内容请下载）';
       let out = '', last = 0, m;
@@ -411,7 +475,9 @@ app.component('code-view', {
       if (!el || !lineCount.value) { visible.value = []; return; }
       if (!hiddenPrefix) rebuildVisibleIndex();
       const firstVis = Math.max(0, Math.floor(el.scrollTop * scale / LINE_H) - BUFFER);
-      const rowsWanted = Math.ceil(el.clientHeight / LINE_H) + BUFFER * 2;
+      // 防御：容器尺寸异常（如高度被内容撑开）时最多渲染 200 行，
+      // 避免一次性渲染上百万行导致页面冻结崩溃
+      const rowsWanted = Math.min(Math.ceil(el.clientHeight / LINE_H) + BUFFER * 2, 200);
       // 可见行序号 → 物理行号（跳过隐藏区间）
       const { merged } = hiddenPrefix;
       const out = [];
@@ -496,6 +562,10 @@ app.component('code-view', {
     onMounted(() => {
       buildIndex(props.text);
       if (props.folds) { buildFoldsFrom(props.folds); hiddenPrefix = null; updateSpacer(); render(); }
+      // 面板尺寸变化（布局切换/窗口缩放）时重算可见行
+      if (window.ResizeObserver && wrap.value) {
+        new ResizeObserver(() => render()).observe(wrap.value);
+      }
     });
 
     function onScroll() {
@@ -508,6 +578,7 @@ app.component('code-view', {
 });
 
 app.mount('#app');
+renderNav('json');
 </script>
 </body>
 </html>

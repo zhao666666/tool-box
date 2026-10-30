@@ -73,7 +73,8 @@ def _ocr_outside_table(image: np.ndarray, bbox: tuple[int, int, int, int],
     x0, y0, x1, y1 = bbox
     masked[max(0, y0 - 4):y1 + 4, max(0, x0 - 4):x1 + 4] = 255
     blocks = engine.recognize(masked)
-    before = [b for b in blocks if b.cy < y0]
+    # 中心点落在表格 y 区间内的块（如贴边文字）不丢弃，归入表格前内容
+    before = [b for b in blocks if b.cy < y1]
     after = [b for b in blocks if b.cy >= y1]
     return build_paragraphs(before), build_paragraphs(after), blocks
 

@@ -18,5 +18,33 @@ class ConvertResponse(BaseModel):
     pages: list[PagePreview]
 
 
-class ErrorResponse(BaseModel):
-    detail: str
+class MarkdownRenderResponse(BaseModel):
+    html: str
+    title: str
+    warnings: list[str]
+    resolved: list[str]
+    unresolved: list[str]
+    remote: list[str]
+
+
+class MarkdownConvertResponse(BaseModel):
+    job_id: str
+    format: str
+    filename: str
+    download_url: str
+    warnings: list[str]
+
+
+class HtmlConvertResponse(BaseModel):
+    job_id: str
+    format: str
+    filename: str
+    download_url: str
+    page_count: int
+    warnings: list[str]
+
+
+class HtmlPreviewResponse(BaseModel):
+    job_id: str
+    entry: str
+    editable_files: list[str]

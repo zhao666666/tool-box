@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ToolBox · 开发工具</title>
+  <link rel="stylesheet" href="/static/common.css">
+  <script src="/static/shared.js"></script>
+  <script src="/static/wallpaper.js" defer></script>
+  <style>
+    .dev-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 4px; }
+    .workspace { display: flex; flex-direction: column; }
+    .tool-sidebar {
+      align-self: start; position: sticky; top: 20px; padding: 9px; border: 1px solid var(--glass-border);
+      border-radius: 20px; background: var(--glass-bg); box-shadow: var(--shadow);
+      backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    }
+    .tool-tabs { display: grid; gap: 4px; }
+    .tool-tab {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+      width: 100%; min-height: 44px; padding: 9px 11px; border: 0; border-radius: 13px;
+      background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; text-align: left; transition: background .16s ease, color .16s ease;
+    }
+    .tool-tab .num {
+      width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 8px;
+      background: rgba(120,120,128,.12); color: var(--ink-3); font-size: 11.5px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .tool-tab .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tool-tab:hover { background: rgba(120,120,128,.10); color: var(--ink); }
+    .tool-tab.on { background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(79,110,247,.22); }
+    .tool-tab.on .num { background: rgba(255,255,255,.22); color: #fff; }
+    .tool-panel { margin-bottom: 0; }
+    .tool-panel[hidden] { display: none !important; }
+    .panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-items: start; }
+    .panel-grid > .segmented, .panel-grid > div > .segmented { align-self: start; }
+    .panel-grid.narrow { grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); }
+    .panel-grid.one { grid-template-columns: minmax(0, 1fr); }
+    .span-2 { grid-column: 1 / -1; }
+    .panel-subtitle { margin: 0 0 12px; color: var(--ink-3); font-size: 13px; }
+    .panel-grid .field:first-child { margin-top: 0; }
+    .panel-grid > div > .field:first-child { margin-top: 0; }
+    .tool-panel h2 { margin-bottom: 5px; }
+
+    .segmented {
+      display: flex; gap: 3px; width: max-content; max-width: 100%; padding: 3px;
+      background: var(--fill); border-radius: 14px;
+    }
+    .segmented button {
+      border: none; background: transparent; min-height: 38px; padding: 7px 14px;
+      border-radius: 11px; font-family: inherit; font-size: 13px; font-weight: 600;
+      color: var(--ink-2); cursor: pointer; transition: all .18s ease;
+    }
+    .segmented button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.10); }
+    .segmented.wrap { flex-wrap: wrap; width: 100%; }
+
+    .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+    @media (max-width: 480px) { .metric-grid { grid-template-columns: 1fr; } }
+    .metric {
+      min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 15px; background: #fafafa;
+    }
+    .metric-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+    .metric-value {
+      margin-top: 4px; font-size: 20px; font-weight: 650; letter-spacing: -.02em;
+      font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .field { margin-top: 16px; }
+    .field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+    .field-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+    .field-head label { margin-bottom: 0; }
+    .unit-badge {
+      display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px;
+      border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep);
+      font-size: 12px; font-weight: 650; white-space: nowrap;
+    }
+    .field input, .field textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 14px; background: #fff;
+      color: var(--ink); outline: none; font-family: inherit; transition: border-color .18s, box-shadow .18s;
+    }
+    .field input { min-height: 44px; padding: 10px 13px; font-size: 14px; }
+    .field textarea {
+      min-height: 138px; resize: vertical; padding: 12px 14px; font: 12.5px/1.6 "SF Mono", Menlo, Consolas, monospace;
+    }
+    .field input:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+    .field input[type="datetime-local"] { font-variant-numeric: tabular-nums; }
+    .readonly textarea { background: #fafafa; color: var(--ink); }
+    .action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .action-row .spacer { flex: 1; }
+    .copy-btn { min-height: 38px; padding: 8px 13px; border-radius: 12px; font-size: 13px; }
+    .results { display: grid; gap: 10px; margin-top: 14px; }
+    .result {
+      display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px;
+      padding: 10px 10px 10px 13px; border: 1px solid var(--line); border-radius: 15px; background: #fafafa;
+    }
+    .result-label { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+    .result output {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+    }
+    .status { min-height: 0; }
+    .status:empty { display: none; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .card-head .segmented { margin-left: auto; }
+    .diff-output {
+      max-height: min(430px, 46vh); overflow: auto; margin-top: 14px; border: 1px solid var(--line);
+      border-radius: 14px; background: #fff; font: 12px/1.55 "SF Mono", Menlo, Consolas, monospace;
+    }
+    .diff-line { display: grid; grid-template-columns: 34px 1fr; gap: 9px; padding: 3px 10px; white-space: pre-wrap; word-break: break-word; }
+    .diff-line > span:first-child { color: var(--ink-3); font-variant-numeric: tabular-nums; user-select: none; }
+    .diff-line.add { background: #ecfaef; color: #18733b; }
+    .diff-line.del { background: #fff0f0; color: #b42323; }
+    .diff-empty { color: var(--ink-3); background: #fafafa; }
+    .regex-preview, .jwt-json {
+      min-height: 125px; max-height: min(330px, 42vh); overflow: auto; margin-top: 10px; padding: 12px 14px;
+      border: 1px solid var(--line); border-radius: 14px; background: #fff; white-space: pre-wrap; word-break: break-word;
+    }
+    .regex-preview code { background: transparent; padding: 0; }
+    .regex-preview mark { background: #fff0b3; color: #6b4d00; padding: 1px 0; border-radius: 3px; box-shadow: 0 0 0 1px rgba(180,125,0,.22); }
+    .jwt-json { font: 12px/1.6 "SF Mono", Menlo, Consolas, monospace; }
+    .jwt-json .token-key { color: #7c4dcc; font-weight: 650; }
+    .jwt-json .token-string { color: #176f45; }
+    .jwt-json .token-number { color: #9a4c00; }
+    .jwt-json .token-boolean, .jwt-json .token-null { color: #2563ab; font-weight: 650; }
+    .checkbox-row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+    .checkbox-row label { display: inline-flex; align-items: center; gap: 7px; }
+    .checkbox-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+    @media (max-width: 960px) {
+      .dev-shell { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .tool-sidebar { position: sticky; top: 10px; z-index: 20; }
+      .tool-tabs { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+      .tool-tabs::-webkit-scrollbar { display: none; }
+      .tool-tab { width: max-content; min-width: 126px; grid-template-columns: auto auto; }
+      .tool-panel, .panel-grid, .panel-grid.narrow, .panel-grid.one { grid-template-columns: minmax(0, 1fr); }
+      .span-2 { grid-column: auto; }
+    }
+    @media (max-width: 640px) {
+      .wrap { padding-inline: 16px; }
+      .segmented { width: 100%; overflow-x: auto; }
+      .segmented button { flex: 1 0 auto; white-space: nowrap; }
+      .field textarea { min-height: 155px; }
+      .metric-grid, .results { grid-template-columns: 1fr; }
+      .diff-output { max-height: 40vh; }
+      .regex-preview, .jwt-json { max-height: 38vh; }
+      footer { line-height: 1.7; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="wrap">
+    <nav class="tabs">
+      <a href="/">首页</a>
+      <a href="/document">文档工具</a>
+      <a href="/json">JSON 工具</a>
+      <a href="/devtools" class="active">开发工具</a>
+      <a href="/timer">专注计时器</a>
+    </nav>
+
+    <div class="dev-shell">
+      <aside class="tool-sidebar">
+        <div class="tool-tabs" id="tool-tabs" role="tablist" aria-label="开发工具">
+          <button class="tool-tab on" id="tool-timestamp" type="button" role="tab" data-tool="timestamp" aria-controls="panel-timestamp" aria-selected="true" tabindex="0"><span class="num">1</span><span class="name">时间戳</span></button>
+          <button class="tool-tab" id="tool-crypto" type="button" role="tab" data-tool="crypto" aria-controls="panel-crypto" aria-selected="false" tabindex="-1"><span class="num">2</span><span class="name">编码加解密</span></button>
+          <button class="tool-tab" id="tool-diff" type="button" role="tab" data-tool="diff" aria-controls="panel-diff" aria-selected="false" tabindex="-1"><span class="num">3</span><span class="name">文本 Diff</span></button>
+          <button class="tool-tab" id="tool-regex" type="button" role="tab" data-tool="regex" aria-controls="panel-regex" aria-selected="false" tabindex="-1"><span class="num">4</span><span class="name">正则测试</span></button>
+          <button class="tool-tab" id="tool-uuid" type="button" role="tab" data-tool="uuid" aria-controls="panel-uuid" aria-selected="false" tabindex="-1"><span class="num">5</span><span class="name">UUID</span></button>
+          <button class="tool-tab" id="tool-jwt" type="button" role="tab" data-tool="jwt" aria-controls="panel-jwt" aria-selected="false" tabindex="-1"><span class="num">6</span><span class="name">JWT</span></button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <section class="card tool-panel" id="panel-timestamp" role="tabpanel" aria-labelledby="tool-timestamp">
+          <h2 id="timestamp-title">时间戳转换</h2>
+          <p class="panel-subtitle">秒 / 毫秒互转，结果按浏览器本地时区显示。</p>
+          <div class="panel-grid">
+            <div class="metric-grid span-2">
+              <div class="metric">
+                <div class="metric-label">当前秒级时间戳</div>
+                <div class="metric-value" id="current-seconds">--</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">当前毫秒级时间戳</div>
+                <div class="metric-value" id="current-milliseconds">--</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="field">
+                <div class="field-head">
+                  <label for="timestamp-input">时间戳 → 时间</label>
+                  <span class="unit-badge" id="timestamp-unit-badge">自动识别</span>
+                </div>
+                <input id="timestamp-input" inputmode="decimal" autocomplete="off" placeholder="输入秒级或毫秒级时间戳，自动识别">
+              </div>
+              <div class="action-row">
+                <button class="btn btn-primary" type="button" id="timestamp-convert">转换</button>
+                <button class="btn btn-ghost" type="button" id="timestamp-clear">清空</button>
+              </div>
+              <div class="results">
+                <div class="result">
+                  <div class="result-label">本地时间</div>
+                  <output id="timestamp-local">--</output>
+                  <button class="btn btn-ghost copy-btn" type="button" data-copy="timestamp-local">复制</button>
+                </div>
+                <div class="result">
+                  <div class="result-label">ISO 时间</div>
+                  <output id="timestamp-iso">--</output>
+                  <button class="btn btn-ghost copy-btn" type="button" data-copy="timestamp-iso">复制</button>
+                </div>
+              </div>
+              <div class="alert err status" id="timestamp-error" role="alert"></div>
+            </div>
+
+            <div>
+              <div class="field">
+                <label for="datetime-input">时间 → 时间戳</label>
+                <input id="datetime-input" type="datetime-local" step=".001">
+              </div>
+              <div class="action-row">
+                <button class="btn btn-primary" type="button" id="datetime-convert">生成</button>
+                <button class="btn btn-ghost" type="button" id="datetime-now">现在</button>
+              </div>
+              <div class="results">
+                <div class="result">
+                  <div class="result-label">秒级时间戳</div>
+                  <output id="datetime-seconds">--</output>
+                  <button class="btn btn-ghost copy-btn" type="button" data-copy="datetime-seconds">复制</button>
+                </div>
+                <div class="result">
+                  <div class="result-label">毫秒级时间戳</div>
+                  <output id="datetime-milliseconds">--</output>
+                  <button class="btn btn-ghost copy-btn" type="button" data-copy="datetime-milliseconds">复制</button>
+                </div>
+              </div>
+              <div class="alert err status" id="datetime-error" role="alert"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card tool-panel" id="panel-crypto" role="tabpanel" aria-labelledby="tool-crypto" hidden>
+          <h2 id="crypto-title">编码与加解密</h2>
+          <p class="panel-subtitle">Base64 / URL / Hex / AES-GCM，均在浏览器本地处理。</p>
+          <div class="panel-grid one">
+            <div class="panel-grid">
+              <div class="segmented wrap" id="crypto-mode" role="group" aria-label="转换方式">
+                <button type="button" data-mode="base64" class="on">Base64</button>
+                <button type="button" data-mode="url">URL</button>
+                <button type="button" data-mode="hex">Hex</button>
+                <button type="button" data-mode="aes">AES-GCM</button>
+              </div>
+              <div class="segmented" id="crypto-direction" role="group" aria-label="转换方向">
+                <button type="button" data-direction="encode" class="on">编码 / 加密</button>
+                <button type="button" data-direction="decode">解码 / 解密</button>
+              </div>
+            </div>
+            <div class="field" id="password-field" hidden>
+              <label for="crypto-password">密码</label>
+              <input id="crypto-password" type="password" autocomplete="new-password" placeholder="用于派生 AES-GCM 密钥">
+            </div>
+            <div class="panel-grid">
+              <div class="field">
+                <label for="crypto-input">输入内容</label>
+                <textarea id="crypto-input" spellcheck="false" placeholder="输入要处理的内容"></textarea>
+              </div>
+              <div class="field readonly">
+                <label for="crypto-output">输出结果</label>
+                <textarea id="crypto-output" readonly spellcheck="false" placeholder="转换结果会显示在这里"></textarea>
+              </div>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" type="button" id="crypto-run">执行转换</button>
+              <button class="btn btn-ghost" type="button" id="crypto-swap">交换输入输出</button>
+              <button class="btn btn-ghost copy-btn" type="button" data-copy="crypto-output">复制结果</button>
+              <span class="spacer"></span>
+              <button class="btn btn-ghost" type="button" id="crypto-clear">清空</button>
+            </div>
+            <div class="alert err status" id="crypto-error" role="alert"></div>
+          </div>
+        </section>
+
+        <section class="card tool-panel" id="panel-diff" role="tabpanel" aria-labelledby="tool-diff" hidden>
+          <h2 id="diff-title">文本 Diff</h2>
+          <p class="panel-subtitle">按行对比两段文本，新增 / 删除结果支持复制。</p>
+          <div class="panel-grid">
+            <div class="field"><label for="diff-left">原始文本</label><textarea id="diff-left" spellcheck="false" placeholder="粘贴原始文本"></textarea></div>
+            <div class="field"><label for="diff-right">修改文本</label><textarea id="diff-right" spellcheck="false" placeholder="粘贴修改后的文本"></textarea></div>
+            <div class="action-row span-2">
+              <button class="btn btn-primary" id="diff-run" type="button">对比</button>
+              <button class="btn btn-ghost" id="diff-swap" type="button">交换</button>
+              <button class="btn btn-ghost" id="diff-clear" type="button">清空</button>
+              <span class="spacer"></span>
+              <button class="btn btn-ghost copy-btn" type="button" data-copy="diff-copy">复制 Diff</button>
+            </div>
+            <div class="stats span-2" id="diff-stats" hidden></div>
+            <div class="diff-output span-2" id="diff-output"><div class="hint">对比结果会显示在这里</div></div>
+            <textarea id="diff-copy" hidden></textarea>
+          </div>
+        </section>
+
+        <section class="card tool-panel" id="panel-regex" role="tabpanel" aria-labelledby="tool-regex" hidden>
+          <h2 id="regex-title">正则测试器</h2>
+          <p class="panel-subtitle">实时高亮匹配、捕获组和索引位置。</p>
+          <div class="panel-grid narrow">
+            <div>
+              <div class="field"><label for="regex-pattern">正则表达式</label><input id="regex-pattern" spellcheck="false" placeholder="例如：\d{4}-\d{2}-\d{2}"></div>
+              <div class="field"><label for="regex-flags">标志</label><input id="regex-flags" value="g" spellcheck="false" placeholder="g i m s u y"></div>
+              <div class="checkbox-row" id="regex-templates" role="group" aria-label="常用正则模板">
+                <button class="btn btn-ghost copy-btn" type="button" data-template="\d{4}-\d{2}-\d{2}">日期</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-template="1[3-9]\d{9}">手机号</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-template="[\w.+-]+@[\w-]+\.[\w.]+">邮箱</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-template="https?://[^\s]+">URL</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-template="(?:\d{1,3}\.){3}\d{1,3}">IPv4</button>
+              </div>
+            </div>
+            <div class="field"><label for="regex-input">测试文本</label><textarea id="regex-input" spellcheck="false" placeholder="粘贴要测试的文本"></textarea></div>
+            <div class="readonly field span-2"><label for="regex-output">匹配结果</label><div class="regex-preview" id="regex-output">输入正则和文本后自动匹配</div></div>
+            <div class="alert err status span-2" id="regex-error" role="alert"></div>
+          </div>
+        </section>
+
+        <section class="card tool-panel" id="panel-uuid" role="tabpanel" aria-labelledby="tool-uuid" hidden>
+          <h2 id="uuid-title">UUID 批量生成</h2>
+          <p class="panel-subtitle">使用 Web Crypto 生成 UUID v4，可批量复制。</p>
+          <div class="panel-grid narrow">
+            <div>
+              <div class="field"><label for="uuid-count">生成数量</label><input id="uuid-count" type="number" min="1" max="100" value="10"></div>
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="uuid-uppercase">大写</label>
+                <label><input type="checkbox" id="uuid-no-dashes">去连字符</label>
+                <label><input type="checkbox" id="uuid-numbered">带序号</label>
+              </div>
+              <div class="action-row">
+                <button class="btn btn-primary" id="uuid-generate" type="button">生成</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-copy="uuid-output">复制全部</button>
+              </div>
+            </div>
+            <div class="field readonly"><label for="uuid-output">结果</label><textarea id="uuid-output" readonly spellcheck="false"></textarea></div>
+          </div>
+        </section>
+
+        <section class="card tool-panel" id="panel-jwt" role="tabpanel" aria-labelledby="tool-jwt" hidden>
+          <h2 id="jwt-title">JWT 解码器</h2>
+          <p class="panel-subtitle">只本地解码显示，不校验签名。</p>
+          <div class="panel-grid narrow">
+            <div>
+              <div class="field"><label for="jwt-input">JWT Token</label><textarea id="jwt-input" spellcheck="false" placeholder="粘贴 eyJhbGciOi... 格式的 Token"></textarea></div>
+              <div class="action-row">
+                <button class="btn btn-primary" id="jwt-run" type="button">解码</button>
+                <button class="btn btn-ghost" id="jwt-clear" type="button">清空</button>
+              </div>
+              <div class="alert ok status" id="jwt-warning">只本地解码显示，不校验签名</div>
+              <div class="alert err status" id="jwt-error" role="alert"></div>
+            </div>
+            <div>
+              <div class="stats" id="jwt-time" hidden></div>
+              <div class="readonly field"><label>Header / Payload</label><pre class="jwt-json" id="jwt-output">解码结果会显示在这里</pre></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer>开发工具全部在浏览器本地运行 · AES 密码不会被保存或上传</footer>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = (selector) => document.querySelector(selector);
+    const setStatus = (el, message) => { el.textContent = message || ''; };
+
+    async function copyText(value) {
+      try {
+        await navigator.clipboard.writeText(value);
+        toast('已复制');
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+        toast('已复制');
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-copy]');
+      if (!btn) return;
+      const source = document.getElementById(btn.dataset.copy);
+      copyText(source.value || source.textContent || '');
+    });
+
+    /* ---------- Single-tool workspace ---------- */
+    const { setTool, normalizeTool } = initTabs({
+      container: '#tool-tabs',
+      order: ['timestamp', 'crypto', 'diff', 'regex', 'uuid', 'jwt'],
+      defaultTool: 'timestamp',
+    });
+
+    function setSegmented(container, value, attr) {
+      container.querySelectorAll('button').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset[attr] === value);
+      });
+    }
+
+    /* ---------- Timestamp tools ---------- */
+    const tsInput = $('#timestamp-input');
+    const tsUnitBadge = $('#timestamp-unit-badge');
+    const tsError = $('#timestamp-error');
+    const dtInput = $('#datetime-input');
+    const dtError = $('#datetime-error');
+    const MIN_TIME = -8640000000000000;
+    const MAX_TIME = 8640000000000000;
+
+    function updateNow() {
+      const now = Date.now();
+      $('#current-seconds').textContent = String(Math.floor(now / 1000));
+      $('#current-milliseconds').textContent = String(now);
+    }
+
+    function formatLocal(ms) {
+      return new Date(ms).toLocaleString('zh-CN', { hour12: false, dateStyle: 'medium', timeStyle: 'medium' });
+    }
+
+    function detectTimestampUnit(value) {
+      return Math.abs(value) >= 100000000000 ? 'milliseconds' : 'seconds';
+    }
+
+    function setTimestampUnitBadge(unit) {
+      tsUnitBadge.textContent = unit === 'milliseconds' ? '识别为毫秒' : unit === 'seconds' ? '识别为秒' : '自动识别';
+    }
+
+    function toLocalInput(date) {
+      const pad = (value, size = 2) => String(value).padStart(size, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+        `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+    }
+
+    function convertTimestamp() {
+      setStatus(tsError, '');
+      const raw = tsInput.value.trim();
+      if (!raw) { setStatus(tsError, '请输入时间戳'); return; }
+      const value = Number(raw);
+      if (!Number.isFinite(value)) { setStatus(tsError, '时间戳必须是数字'); return; }
+      const unit = detectTimestampUnit(value);
+      setTimestampUnitBadge(unit);
+      const ms = unit === 'seconds' ? Math.round(value * 1000) : Math.round(value);
+      if (ms < MIN_TIME || ms > MAX_TIME || !Number.isFinite(new Date(ms).getTime())) {
+        setStatus(tsError, '时间戳超出可表示的日期范围');
+        return;
+      }
+      $('#timestamp-local').textContent = formatLocal(ms);
+      $('#timestamp-iso').textContent = new Date(ms).toISOString();
+    }
+
+    function convertDatetime(showError = true) {
+      setStatus(dtError, '');
+      const value = dtInput.value;
+      if (!value) {
+        if (showError) setStatus(dtError, '请选择日期和时间');
+        return;
+      }
+      const ms = new Date(value).getTime();
+      if (!Number.isFinite(ms)) {
+        if (showError) setStatus(dtError, '日期格式无效');
+        return;
+      }
+      $('#datetime-seconds').textContent = String(Math.floor(ms / 1000));
+      $('#datetime-milliseconds').textContent = String(ms);
+    }
+
+    tsInput.addEventListener('input', () => {
+      if (tsInput.value.trim()) convertTimestamp();
+      else {
+        setStatus(tsError, '');
+        setTimestampUnitBadge('');
+        $('#timestamp-local').textContent = '--';
+        $('#timestamp-iso').textContent = '--';
+      }
+    });
+    $('#timestamp-convert').addEventListener('click', convertTimestamp);
+    $('#timestamp-clear').addEventListener('click', () => {
+      tsInput.value = '';
+      setStatus(tsError, '');
+      setTimestampUnitBadge('');
+      $('#timestamp-local').textContent = '--';
+      $('#timestamp-iso').textContent = '--';
+    });
+    $('#datetime-convert').addEventListener('click', () => convertDatetime(true));
+    $('#datetime-now').addEventListener('click', () => {
+      dtInput.value = toLocalInput(new Date());
+      convertDatetime(true);
+    });
+    dtInput.addEventListener('change', () => convertDatetime(false));
+    tsInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') convertTimestamp(); });
+
+    /* ---------- Encoding and AES-GCM ---------- */
+    const modeBox = $('#crypto-mode');
+    const directionBox = $('#crypto-direction');
+    const cryptoInput = $('#crypto-input');
+    const cryptoOutput = $('#crypto-output');
+    const cryptoError = $('#crypto-error');
+    const passwordInput = $('#crypto-password');
+    let cryptoMode = 'base64';
+    let cryptoDirection = 'encode';
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder('utf-8', { fatal: true });
+
+    const bytesToBase64 = (bytes) => {
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(text);
+    };
+    const base64ToBytes = (value) => Uint8Array.from(atob(value), (ch) => ch.charCodeAt(0));
+
+    function encodeText(text, encoder) { return encoder(textEncoder.encode(text)); }
+    function decodeText(value, decoder) { return textDecoder.decode(decoder(value)); }
+
+    function encodeHex(bytes) {
+      return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    function decodeHex(value) {
+      const clean = value.replace(/\s+/g, '');
+      if (!clean) return new Uint8Array();
+      if (!/^[0-9a-fA-F]{2,}$/.test(clean) || clean.length % 2) throw new Error('Hex 必须是偶数位的十六进制字符');
+      return Uint8Array.from(clean.match(/.{2}/g).map((pair) => Number.parseInt(pair, 16)));
+    }
+
+    async function deriveAesKey(password, salt) {
+      const passwordKey = await crypto.subtle.importKey('raw', textEncoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' },
+        passwordKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function runCrypto() {
+      setStatus(cryptoError, '');
+      const input = cryptoInput.value;
+      const password = passwordInput.value;
+      try {
+        if (!input) { cryptoOutput.value = ''; return; }
+        if (input.length > 5 * 1024 * 1024) throw new Error('输入内容请控制在 5MB 以内');
+
+        if (cryptoMode === 'base64') {
+          cryptoOutput.value = cryptoDirection === 'encode'
+            ? encodeText(input, bytesToBase64)
+            : decodeText(input.replace(/\s+/g, ''), base64ToBytes);
+        } else if (cryptoMode === 'url') {
+          cryptoOutput.value = cryptoDirection === 'encode'
+            ? encodeURIComponent(input)
+            : decodeURIComponent(input);
+        } else if (cryptoMode === 'hex') {
+          cryptoOutput.value = cryptoDirection === 'encode'
+            ? encodeText(input, encodeHex)
+            : decodeText(input, decodeHex);
+        } else {
+          if (!password) throw new Error('请输入 AES 解密密码');
+          if (password.length < 4) throw new Error('密码至少需要 4 个字符');
+          if (cryptoDirection === 'encode') {
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const key = await deriveAesKey(password, salt);
+            const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, textEncoder.encode(input)));
+            cryptoOutput.value = `TB1:${bytesToBase64(salt)}:${bytesToBase64(iv)}:${bytesToBase64(encrypted)}`;
+          } else {
+            const parts = input.trim().split(':');
+            if (parts.length !== 4 || parts[0] !== 'TB1') throw new Error('AES 格式应为 TB1:salt:iv:ciphertext');
+            const [, saltText, ivText, dataText] = parts;
+            const salt = base64ToBytes(saltText);
+            const iv = base64ToBytes(ivText);
+            const data = base64ToBytes(dataText);
+            if (salt.length !== 16) throw new Error('AES salt 长度无效');
+            if (iv.length !== 12) throw new Error('AES iv 长度无效');
+            const key = await deriveAesKey(password, salt);
+            const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+            cryptoOutput.value = textDecoder.decode(new Uint8Array(decrypted));
+          }
+        }
+        toast('转换完成');
+      } catch (error) {
+        cryptoOutput.value = '';
+        setStatus(cryptoError, cryptoMode === 'aes' && cryptoDirection === 'decode'
+          ? '解密失败：密码错误或数据已损坏'
+          : (error.message || '转换失败'));
+      }
+    }
+
+    function updateCryptoUi() {
+      $('#password-field').hidden = cryptoMode !== 'aes';
+      $('#crypto-run').textContent = cryptoDirection === 'encode'
+        ? (cryptoMode === 'aes' ? '加密' : '编码')
+        : (cryptoMode === 'aes' ? '解密' : '解码');
+    }
+
+    modeBox.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (!btn) return;
+      cryptoMode = btn.dataset.mode;
+      setSegmented(modeBox, cryptoMode, 'mode');
+      updateCryptoUi();
+      setStatus(cryptoError, '');
+    });
+    directionBox.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-direction]');
+      if (!btn) return;
+      cryptoDirection = btn.dataset.direction;
+      setSegmented(directionBox, cryptoDirection, 'direction');
+      updateCryptoUi();
+      setStatus(cryptoError, '');
+    });
+    $('#crypto-run').addEventListener('click', runCrypto);
+    $('#crypto-clear').addEventListener('click', () => {
+      cryptoInput.value = '';
+      cryptoOutput.value = '';
+      setStatus(cryptoError, '');
+    });
+    $('#crypto-swap').addEventListener('click', () => {
+      if (!cryptoOutput.value) return;
+      cryptoInput.value = cryptoOutput.value;
+      cryptoOutput.value = '';
+      setStatus(cryptoError, '');
+    });
+
+    /* ---------- Text diff ---------- */
+    const diffLeft = $('#diff-left');
+    const diffRight = $('#diff-right');
+    const diffOutput = $('#diff-output');
+    const diffStats = $('#diff-stats');
+    const diffCopy = $('#diff-copy');
+    const diffError = document.createElement('div');
+    diffError.className = 'alert err status';
+    diffError.setAttribute('role', 'alert');
+    diffRight.after(diffError);
+
+    function lineDiff(source, target) {
+      const a = source.split(/\r\n|\r|\n/);
+      const b = target.split(/\r\n|\r|\n/);
+      let start = 0;
+      while (start < a.length && start < b.length && a[start] === b[start]) start++;
+      let endA = a.length;
+      let endB = b.length;
+      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+        endA--;
+        endB--;
+      }
+      const aa = a.slice(start, endA);
+      const bb = b.slice(start, endB);
+      const prefix = a.slice(0, start).map((line) => ({ type: 'eq', line }));
+      const middle = [];
+      const max = aa.length + bb.length;
+      const offset = max;
+      const vertex = new Int32Array(2 * max + 1);
+      const trace = [];
+
+      for (let distance = 0; distance <= max; distance++) {
+        trace.push(vertex.slice());
+        for (let diagonal = -distance; diagonal <= distance; diagonal += 2) {
+          let x;
+          if (diagonal === -distance || (diagonal !== distance &&
+              vertex[offset + diagonal - 1] < vertex[offset + diagonal + 1])) {
+            x = vertex[offset + diagonal + 1];
+          } else {
+            x = vertex[offset + diagonal - 1] + 1;
+          }
+          let y = x - diagonal;
+          while (x < aa.length && y < bb.length && aa[x] === bb[y]) {
+            x++;
+            y++;
+          }
+          vertex[offset + diagonal] = x;
+          if (x >= aa.length && y >= bb.length) {
+            let cx = aa.length;
+            let cy = bb.length;
+            for (let back = trace.length - 1; back >= 0; back--) {
+              if (back === 0) break;
+              const values = trace[back];
+              const currentK = cx - cy;
+              const previousK = currentK === -back || (currentK !== back &&
+                values[offset + currentK - 1] < values[offset + currentK + 1])
+                ? currentK + 1
+                : currentK - 1;
+              const previousX = values[offset + previousK];
+              const previousY = previousX - previousK;
+              while (cx > previousX && cy > previousY) {
+            middle.push({ type: 'eq', line: aa[--cx] });
+                cy--;
+              }
+              if (cx === previousX) middle.push({ type: 'add', line: bb[--cy] });
+              else middle.push({ type: 'del', line: aa[--cx] });
+            }
+            middle.reverse();
+            const operations = [...prefix, ...middle];
+            for (let index = endA; index < a.length; index++) {
+              operations.push({ type: 'eq', line: a[index] });
+            }
+            return operations;
+          }
+        }
+      }
+      return [];
+    }
+
+    function renderDiff() {
+      diffError.textContent = '';
+      diffOutput.textContent = '';
+      diffCopy.value = '';
+      diffStats.hidden = true;
+      const left = diffLeft.value;
+      const right = diffRight.value;
+      if (!left && !right) return;
+      if (left.split('\n').length > 5000 || right.split('\n').length > 5000) {
+        diffError.textContent = '单侧文本最多 5000 行';
+        return;
+      }
+      const operations = lineDiff(left, right);
+      let oldNumber = 0;
+      let newNumber = 0;
+      let added = 0;
+      let deleted = 0;
+      const fragment = document.createDocumentFragment();
+      diffCopy.value = operations.map((item) => {
+        const prefix = item.type === 'add' ? '+' : item.type === 'del' ? '-' : ' ';
+        return prefix + item.line;
+      }).join('\n');
+
+      for (const item of operations) {
+        if (item.type === 'eq') {
+          oldNumber++;
+          newNumber++;
+        } else if (item.type === 'del') {
+          oldNumber++;
+          deleted++;
+        } else {
+          newNumber++;
+          added++;
+        }
+        const row = document.createElement('div');
+        row.className = `diff-line ${item.type === 'eq' ? '' : item.type}`;
+        const number = document.createElement('span');
+        number.textContent = item.type === 'del' ? String(oldNumber) : String(newNumber);
+        const text = document.createElement('span');
+        text.textContent = (item.type === 'add' ? '+ ' : item.type === 'del' ? '- ' : '  ') + item.line;
+        row.append(number, text);
+        fragment.appendChild(row);
+      }
+      diffOutput.appendChild(fragment);
+      diffStats.hidden = false;
+      diffStats.innerHTML = `<span>新增 <b>${added}</b> 行</span><span>删除 <b>${deleted}</b> 行</span><span>保留 <b>${operations.length - added - deleted}</b> 行</span>`;
+    }
+
+    $('#diff-run').addEventListener('click', renderDiff);
+    $('#diff-clear').addEventListener('click', () => {
+      diffLeft.value = '';
+      diffRight.value = '';
+      diffOutput.innerHTML = '<div class="hint">对比结果会显示在这里</div>';
+      diffStats.hidden = true;
+      diffCopy.value = '';
+      diffError.textContent = '';
+    });
+    $('#diff-swap').addEventListener('click', () => {
+      const value = diffLeft.value;
+      diffLeft.value = diffRight.value;
+      diffRight.value = value;
+      renderDiff();
+    });
+
+    /* ---------- Regex tester ---------- */
+    const regexPattern = $('#regex-pattern');
+    const regexFlags = $('#regex-flags');
+    const regexInput = $('#regex-input');
+    const regexOutput = $('#regex-output');
+    const regexError = $('#regex-error');
+    let regexTimer = 0;
+
+    function runRegex() {
+      regexError.textContent = '';
+      const pattern = regexPattern.value;
+      const text = regexInput.value;
+      if (!pattern || !text) {
+        regexOutput.textContent = '输入正则和文本后自动匹配';
+        return;
+      }
+      try {
+        const requested = [...new Set((regexFlags.value.match(/[gimsuy]/gi) || []).map((flag) => flag.toLowerCase()))];
+        if (!requested.includes('g')) requested.push('g');
+        const regex = new RegExp(pattern, requested.join(''));
+        const matches = [];
+        let match;
+        let lastIndex = -1;
+        while ((match = regex.exec(text)) && matches.length < 5000) {
+          if (match.index === lastIndex && match[0] === '') {
+            regex.lastIndex++;
+            continue;
+          }
+          lastIndex = match.index;
+          matches.push(match);
+        }
+
+        let cursor = 0;
+        let htmlText = '';
+        for (const item of matches) {
+          htmlText += escapeHtml(text.slice(cursor, item.index));
+          htmlText += `<mark>${escapeHtml(item[0])}</mark>`;
+          cursor = item.index + item[0].length;
+        }
+        htmlText += escapeHtml(text.slice(cursor));
+        const details = matches.map((item, index) => {
+          const groups = item.slice(1).map((value, groupIndex) => value === undefined
+            ? `$${groupIndex + 1}=未匹配`
+            : `$${groupIndex + 1}=${value}`).join('，');
+          return `${index + 1}. 位置 ${item.index}：${item[0]}${groups ? ' ｜ ' + groups : ''}`;
+        });
+        regexOutput.innerHTML = escapeHtml(details.join('\n')) +
+          (matches.length === 5000 ? '\n…仅渲染前 5000 个匹配' : '') +
+          '\n\n<code>' + htmlText + '</code>';
+      } catch (error) {
+        regexOutput.textContent = '';
+        regexError.textContent = error.message || '正则表达式无效';
+      }
+    }
+
+    function scheduleRegex() {
+      clearTimeout(regexTimer);
+      regexTimer = setTimeout(runRegex, 150);
+    }
+    [regexPattern, regexFlags, regexInput].forEach((item) => item.addEventListener('input', scheduleRegex));
+    $('#regex-templates').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-template]');
+      if (!button) return;
+      regexPattern.value = button.dataset.template;
+      scheduleRegex();
+    });
+
+    /* ---------- UUID generator ---------- */
+    const uuidOutput = $('#uuid-output');
+    function generateUuids() {
+      const countInput = $('#uuid-count');
+      let count = Number(countInput.value);
+      if (!Number.isFinite(count)) count = 10;
+      count = Math.min(100, Math.max(1, Math.trunc(count)));
+      countInput.value = String(count);
+      const uppercase = $('#uuid-uppercase').checked;
+      const noDashes = $('#uuid-no-dashes').checked;
+      const numbered = $('#uuid-numbered').checked;
+      uuidOutput.value = Array.from({ length: count }, (_, index) => {
+        let value = crypto.randomUUID();
+        if (noDashes) value = value.replaceAll('-', '');
+        if (uppercase) value = value.toUpperCase();
+        return numbered ? `${String(index + 1).padStart(3, '0')}. ${value}` : value;
+      }).join('\n');
+    }
+    $('#uuid-generate').addEventListener('click', generateUuids);
+    ['#uuid-uppercase', '#uuid-no-dashes', '#uuid-numbered', '#uuid-count'].forEach((selector) => {
+      $(selector).addEventListener('change', generateUuids);
+    });
+
+    /* ---------- JWT decoder ---------- */
+    const jwtInput = $('#jwt-input');
+    const jwtOutput = $('#jwt-output');
+    const jwtError = $('#jwt-error');
+    const jwtTime = $('#jwt-time');
+
+    function base64UrlDecode(value) {
+      const normalized = value.replaceAll('-', '+').replaceAll('_', '/');
+      const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+      const binary = atob(padded);
+      return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+    }
+
+    function highlightJson(value) {
+      return escapeHtml(JSON.stringify(value, null, 2)).replace(
+        /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+        (match, text, colon, boolean, number) => {
+          if (text) return `<span class="token-string">${text}</span>${colon || ''}`;
+          if (boolean) return `<span class="token-boolean">${boolean}</span>`;
+          if (number) return `<span class="token-number">${number}</span>`;
+          return match;
+        }
+      );
+    }
+
+    function runJwt() {
+      jwtError.textContent = '';
+      jwtTime.hidden = true;
+      jwtOutput.textContent = '解码结果会显示在这里';
+      const token = jwtInput.value.trim();
+      if (!token) return;
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        jwtError.textContent = 'JWT 必须包含三段：header.payload.signature';
+        return;
+      }
+      try {
+        const header = JSON.parse(base64UrlDecode(parts[0]));
+        const payload = JSON.parse(base64UrlDecode(parts[1]));
+        const formatter = (seconds) => new Date(seconds * 1000).toLocaleString('zh-CN', { hour12: false });
+        const times = [];
+        for (const [key, label] of [['exp', '过期时间'], ['nbf', '生效时间'], ['iat', '签发时间']]) {
+          if (Number.isFinite(payload[key])) times.push(`${label}：${formatter(payload[key])}`);
+        }
+        if (Number.isFinite(payload.exp)) {
+          times.push(payload.exp * 1000 < Date.now() ? '状态：已过期' : '状态：未过期');
+        }
+        jwtOutput.innerHTML = `<div class="token-key">Header</div>\n${highlightJson(header)}\n\n` +
+          `<div class="token-key">Payload</div>\n${highlightJson(payload)}`;
+        jwtTime.hidden = times.length === 0;
+        jwtTime.innerHTML = times.map((item) => `<span>${escapeHtml(item)}</span>`).join('');
+      } catch (error) {
+        jwtOutput.textContent = '';
+        jwtError.textContent = 'JWT 解码失败：不是有效的 Base64URL JSON';
+      }
+    }
+    $('#jwt-run').addEventListener('click', runJwt);
+    $('#jwt-clear').addEventListener('click', () => {
+      jwtInput.value = '';
+      jwtOutput.textContent = '解码结果会显示在这里';
+      jwtError.textContent = '';
+      jwtTime.hidden = true;
+    });
+
+    renderNav('devtools');
+    updateCryptoUi();
+    generateUuids();
+    dtInput.value = toLocalInput(new Date());
+    updateNow();
+    setInterval(updateNow, 1000);
+  })();
+  </script>
+</body>
+</html>

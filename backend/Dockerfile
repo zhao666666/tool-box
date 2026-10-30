@@ -1,7 +1,11 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
-# opencv 运行时依赖（headless 版仍需要 libglib）
-RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 \
+# opencv 运行时依赖：headless 轮子仍链接 libxcb/libGL/glib 等系统库。
+# 显式使用 HTTPS，并固定 Bookworm，避免默认 slim 标签切到新 Debian 后软件源不稳定。
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+    libglib2.0-0 libgl1 libxcb1 libsm6 libxext6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -9,6 +13,10 @@ WORKDIR /app
 # 先装依赖（利用层缓存：代码变动不重装依赖）
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# HTML 转换使用本地 Chromium；构建期安装，运行期不需要外网
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
+RUN python -m playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 
 # 应用代码
 COPY app ./app

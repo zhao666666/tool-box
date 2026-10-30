@@ -65,6 +65,41 @@ def test_render_xlsx():
     assert wb["图片1"].cell(row=1, column=1).value == "季度报告"
 
 
+def test_render_xlsx_preserves_extra_before():
+    """验证表格上方文字（extra_before）不会被丢弃，正确输出在表格上方的行中。"""
+    header = Paragraph(lines=[block(100, 20, 500, 50, "检验报告单抬头")], is_heading=True)
+    table = TableGrid(n_rows=2, n_cols=2, cells=[
+        TableCell(row=0, col=0, text="指标"), TableCell(row=0, col=1, text="数值"),
+        TableCell(row=1, col=0, text="血压"), TableCell(row=1, col=1, text="120/80"),
+    ])
+    doc = DocumentResult(pages=[
+        PageResult(kind="table", table=table, extra_before=[header], image_path="", width=800, height=600),
+    ])
+    data = render(doc, "xlsx")
+    wb = load_workbook(io.BytesIO(data))
+    ws = wb.active
+    assert ws.cell(row=1, column=1).value == "检验报告单抬头"
+    assert ws.cell(row=2, column=1).value == "指标"
+    assert ws.cell(row=3, column=1).value == "血压"
+
+
+def test_render_md_multiline_cells_use_br():
+    """验证 Markdown 导出时多行单元格换行被替换为 <br>，避免破坏表格排版。"""
+    table = TableGrid(n_rows=2, n_cols=2, cells=[
+        TableCell(row=0, col=0, text="项目"), TableCell(row=0, col=1, text="说明\n(第二行)"),
+        TableCell(row=1, col=0, text="A\nB"), TableCell(row=1, col=1, text="C"),
+    ])
+    doc = DocumentResult(pages=[
+        PageResult(kind="table", table=table, image_path="", width=800, height=600),
+    ])
+    text = render(doc, "md").decode("utf-8")
+    assert "说明<br>(第二行)" in text
+    assert "A<br>B" in text
+    # 验证表格结构完整（表头行、分隔行、数据行共 3 行）
+    table_lines = [line for line in text.strip().split("\n") if line.startswith("|")]
+    assert len(table_lines) == 3
+
+
 def test_render_pdf_with_image(tmp_path):
     import cv2
     import numpy as np

@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ToolBox · 专注计时器</title>
+<link rel="stylesheet" href="/static/common.css">
+<script src="/static/shared.js"></script>
+<script src="/static/wallpaper.js" defer></script>
+<style>
+  /* 专注计时器专属样式（容器/导航/卡片/按钮等共享样式见 common.css） */
+
+  /* 工作区：左右两个独立列容器（左=计时，右=待办+音乐），
+     任一卡片变高都不会推动另一列（避免 grid 跨行分摊高度导致音乐卡下移）；≤960px 退化为单列 */
+  .workspace { display: grid; grid-template-columns: minmax(340px, .92fr) minmax(0, 1.08fr); gap: 20px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .workspace .card { margin-bottom: 0; }
+  @media (max-width: 960px) {
+    .workspace { grid-template-columns: 1fr; }
+  }
+
+  /* 模式分段选择 */
+  .mode-tabs {
+    display: flex; gap: 3px; width: max-content; max-width: 100%; margin: 0 auto; padding: 3px;
+    border-radius: 15px; background: var(--fill);
+  }
+  .mode-tabs button {
+    border: none; background: transparent; min-height: 44px; padding: 9px 18px; font-size: 13.5px; font-weight: 600;
+    color: var(--ink-2); cursor: pointer; border-radius: 12px; transition: all .18s ease;
+  }
+  .mode-tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.10); }
+
+  /* 圆环计时（大号：时间数字是页面视觉中心） */
+  .ring-wrap { position: relative; width: min(340px, 78vw); aspect-ratio: 1; margin: 22px auto 8px; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-bg { fill: none; stroke: #f2f2f7; stroke-width: 10; }
+  .ring-fg {
+    fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round;
+    stroke-dasharray: 552.9; stroke-dashoffset: 552.9;
+    transition: stroke-dashoffset .25s linear, stroke .3s;
+  }
+  .ring-fg.break { stroke: var(--green); }
+  .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  .time { font-size: clamp(58px, 8vw, 76px); font-weight: 200; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.05; }
+  .mode-label { font-size: 14px; color: var(--ink-3); }
+
+  .controls { display: flex; justify-content: center; gap: 12px; }
+  .btn.big { min-height: 48px; padding: 12px 40px; font-size: 15px; border-radius: 999px; }
+
+  /* 近 7 天统计 */
+  .week { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .week-title { font-size: 12.5px; color: var(--ink-3); }
+  .week-bars { display: flex; align-items: flex-end; gap: 8px; height: 64px; margin-top: 8px; }
+  .wbar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-width: 0; }
+  .wbar i { display: block; background: #dfe4f2; border-radius: 5px 5px 2px 2px; min-height: 4px; }
+  .wbar.today i { background: var(--accent); }
+  .wbar span { text-align: center; font-size: 11px; color: var(--ink-3); margin-top: 4px; }
+
+  /* 设置区 */
+  .settings { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .settings summary { cursor: pointer; font-size: 13.5px; color: var(--ink-2); font-weight: 600; user-select: none; }
+  .settings summary:hover { color: var(--accent-deep); }
+  .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+  .set-grid label { display: flex; align-items: center; gap: 6px; }
+  .set-grid input[type=number] {
+    width: 64px; min-height: 38px; border: 1px solid var(--line); border-radius: 11px; padding: 6px 8px;
+    font-size: 13px; outline: none; background: #fff;
+  }
+  .set-grid input[type=number]:focus { border-color: var(--accent); background: #fff; }
+
+  /* 待办 */
+  .todo-add { display: flex; gap: 8px; }
+  .todo-add input {
+    flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;
+    font-size: 14px; outline: none; background: #fff; font-family: inherit; transition: border-color .18s, box-shadow .18s;
+  }
+  .todo-add input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .todo-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow: auto; }
+  .todo-empty { text-align: center; color: var(--ink-3); font-size: 13px; padding: 26px 0; }
+  .todo-item { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 15px; background: #fff; }
+  .todo-check {
+    width: 19px; height: 19px; border: 1.5px solid #c6ccd9; border-radius: 50%; cursor: pointer; flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff;
+    transition: all .12s;
+  }
+  .todo-check:hover { border-color: var(--green); }
+  .todo-item.done .todo-check { background: var(--green); border-color: var(--green); }
+  .todo-item.done .todo-check::after { content: "✓"; }
+  .todo-item.done .todo-text { color: var(--ink-3); text-decoration: line-through; }
+  .todo-text { flex: 1; font-size: 13.5px; word-break: break-all; }
+  .todo-del { border: none; background: none; color: var(--ink-3); cursor: pointer; font-size: 15px; padding: 2px 6px; border-radius: 6px; }
+  .todo-del:hover { color: var(--red); background: var(--red-soft); }
+
+  /* 音乐 */
+  .music-main { display: flex; align-items: center; gap: 14px; }
+  .disc {
+    width: 58px; height: 58px; border-radius: 50%; flex: none;
+    background: linear-gradient(135deg, #23262e, #3d4250);
+    color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px;
+  }
+  .disc.spin { animation: spin 8s linear infinite; }  /* spin 关键帧复用 common.css */
+  .music-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .music-sub { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .progress { height: 6px; background: #f2f2f7; border-radius: 99px; margin-top: 16px; cursor: pointer; transition: height .15s ease; }
+  .progress:hover { height: 7px; }
+  .progress-fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; }
+  .music-controls { display: flex; justify-content: center; gap: 10px; margin-top: 12px; }
+  .playlist { margin-top: 12px; max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .track { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border-radius: 13px; cursor: pointer; font-size: 13px; transition: background .15s ease; }
+  .track:hover { background: #f5f5f7; }
+  .track.on { background: var(--accent-soft); color: var(--accent-deep); }
+  .track .idx { color: var(--ink-3); font-size: 12px; flex: none; width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+  .track .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src-badge {
+    flex: none; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+    background: #eef1f5; color: var(--ink-2);
+  }
+  .src-badge.youtube { background: #fdecec; color: #c4302b; }
+  .src-badge.bilibili { background: #e8f3ff; color: #0a7cbf; }
+  .track .del { border: none; background: none; color: var(--ink-3); cursor: pointer; font-size: 13px; padding: 2px 5px; border-radius: 5px; }
+  .track .del:hover { color: var(--red); background: var(--red-soft); }
+  .music-add { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 8px; margin-top: 14px; }
+  .music-add input {
+    border: 1px solid var(--line); border-radius: 14px; min-height: 44px; padding: 10px 12px; font-size: 13px;
+    background: #fff; outline: none; min-width: 0; font-family: inherit; transition: border-color .18s, box-shadow .18s;
+  }
+  .music-add input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  @media (max-width: 560px) { .music-add { grid-template-columns: 1fr; } }
+
+  /* 页内通知卡片 */
+  .notifications { position: fixed; top: 18px; right: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+
+  /* 视频小窗：YouTube / B 站嵌入式播放（隐藏时音频继续，B 站播放时自动弹出）；
+     顶部拖拽栏可自由移动，位置记忆在 localStorage */
+  .video-win {
+    position: fixed; right: 20px; bottom: 20px; width: 336px; height: 228px;  /* 26 拖拽栏 + 202 画面 */
+    background: #000; border-radius: 12px; overflow: hidden; z-index: 49;
+    box-shadow: var(--shadow); display: none;
+  }
+  .video-win.show { display: block; }
+  .video-bar {
+    height: 26px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    background: #1b1d22; color: #9aa1ac; padding: 0 4px 0 10px; font-size: 12px;
+    cursor: grab; user-select: none; touch-action: none;
+  }
+  .video-bar:active { cursor: grabbing; }
+  .video-bar .grip { letter-spacing: 1px; pointer-events: none; }
+  .video-close {
+    width: 22px; height: 22px; border-radius: 6px; border: none;
+    background: none; color: #9aa1ac; cursor: pointer; font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .video-close:hover { background: rgba(255,255,255,.14); color: #fff; }
+  .video-win iframe, .video-win #yt-holder { width: 100%; height: 202px; border: none; display: block; }  .note {
+    background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 12px;
+    padding: 12px 16px; font-size: 13.5px; display: flex; align-items: center; gap: 8px;
+    animation: slidein .25s ease;
+  }
+  .note .close { border: none; background: none; color: var(--ink-3); cursor: pointer; font-size: 14px; padding: 2px 4px; }
+  @keyframes slidein { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* 底部 toast */
+  .toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    background: var(--ink); color: #fff; font-size: 13px; padding: 9px 18px; border-radius: 999px;
+    z-index: 51; animation: slideup .2s ease;
+  }
+  @keyframes slideup { from { transform: translate(-50%, 10px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="app" class="wrap">
+    <nav class="tabs">
+      <a href="/">首页</a>
+      <a href="/document">文档工具</a>
+      <a href="/json">JSON 工具</a>
+      <a href="/devtools">开发工具</a>
+      <a href="/timer" class="active">专注计时器</a>
+    </nav>
+
+  <div class="workspace">
+    <div class="col">
+    <!-- 计时 -->
+    <section class="card">
+      <div class="mode-tabs" id="mode-tabs">
+        <button data-mode="work" class="on">专注</button>
+        <button data-mode="short">短休息</button>
+        <button data-mode="long">长休息</button>
+      </div>
+
+      <div class="ring-wrap">
+        <svg viewBox="0 0 200 200">
+          <circle class="ring-bg" cx="100" cy="100" r="88"></circle>
+          <circle class="ring-fg" id="ring" cx="100" cy="100" r="88"></circle>
+        </svg>
+        <div class="ring-center">
+          <div class="time" id="time-display">25:00</div>
+          <div class="mode-label" id="mode-label">准备开始专注</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn btn-primary big" id="btn-start">开 始</button>
+        <button class="btn btn-primary big" id="btn-pause" hidden>暂 停</button>
+        <button class="btn btn-ghost" id="btn-reset">重 置</button>
+      </div>
+
+      <div class="stats" id="timer-stats">
+        <span>第 <b id="st-session">1</b> 个番茄</span>
+        <span>今日 <b id="st-today">0 次 / 0 分钟</b></span>
+        <span>累计 <b id="st-total">0 次 / 0 分钟</b></span>
+      </div>
+
+      <div class="week">
+        <div class="week-title">近 7 天专注时长（分钟）</div>
+        <div class="week-bars" id="week-bars"></div>
+      </div>
+
+      <details class="settings">
+        <summary>设置</summary>
+        <div class="set-grid">
+          <label>专注 <input type="number" id="set-work" min="1" max="180" step="1"> 分钟</label>
+          <label>短休息 <input type="number" id="set-short" min="1" max="60" step="1"> 分钟</label>
+          <label>长休息 <input type="number" id="set-long" min="1" max="90" step="1"> 分钟</label>
+          <label><input type="checkbox" id="set-sound"> 完成音效</label>
+          <label><input type="checkbox" id="set-autonext"> 自动开始下一阶段</label>
+        </div>
+      </details>
+    </section>
+    </div>
+
+    <div class="col">
+    <!-- 待办 -->
+    <section class="card">
+      <h2>待办事项</h2>
+      <div class="todo-add">
+        <input id="todo-input" placeholder="要做什么？按 Enter 添加" maxlength="200">
+        <button class="btn btn-primary" id="todo-add">添加</button>
+      </div>
+      <div class="todo-list" id="todo-list"></div>
+    </section>
+
+    <!-- 音乐 -->
+    <section class="card">
+      <h2>背景音乐</h2>
+      <div class="music-main">
+        <div class="disc" id="disc" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="8.5"></circle><circle cx="12" cy="12" r="2.5"></circle>
+          </svg>
+        </div>
+        <div style="min-width:0">
+          <div class="music-title" id="music-title">未在播放</div>
+          <div class="music-sub" id="music-sub">支持音频直链 / YouTube / B 站视频</div>
+        </div>
+      </div>
+      <div class="progress" id="music-progress" title="点击跳转进度"><div class="progress-fill" id="music-fill"></div></div>
+      <div class="music-controls">
+        <button class="btn btn-ghost" id="music-prev" title="上一首">上一首</button>
+        <button class="btn btn-primary" id="music-toggle">播放</button>
+        <button class="btn btn-ghost" id="music-next" title="下一首">下一首</button>
+        <button class="btn btn-ghost" id="video-toggle" title="显示 / 隐藏视频小窗">视频</button>
+      </div>
+      <div class="playlist" id="playlist"></div>
+      <div class="music-add">
+        <input id="music-url" placeholder="音频直链 / YouTube / B 站视频链接">
+        <input id="music-name" placeholder="歌名（可选）" maxlength="100">
+        <button class="btn btn-ghost" id="music-add">＋ 添加</button>
+      </div>
+    </section>
+    </div>
+  </div>
+
+  <footer>计时、待办与播放列表全部保存在本地浏览器（IndexedDB / localStorage），不会上传到任何服务器</footer>
+</div>
+
+<div class="notifications" id="notifications"></div>
+<div class="video-win" id="video-win">
+  <div class="video-bar" id="video-bar" title="按住拖动移动位置">
+    <span class="grip">⠿ 视频</span>
+    <button class="video-close" id="video-close" title="收起（音频继续播放）">✕</button>
+  </div>
+  <div id="yt-holder" style="display:none"></div>
+  <iframe id="bl-frame" allow="autoplay; fullscreen" style="display:none"></iframe>
+</div>
+<audio id="audio" preload="auto"></audio>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+
+  /* ---------- 通用工具 ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtMS = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+  const fmtSec = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+  const todayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const load = loadStorage;
+  const save = saveStorage;
+
+  function notify(msg) {
+    const el = document.createElement('div');
+    el.className = 'note';
+    el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="close" aria-label="关闭">✕</button>`;
+    el.querySelector('.close').onclick = () => el.remove();
+    $('#notifications').appendChild(el);
+    setTimeout(() => el.remove(), 5000);
+  }
+
+  /* ---------- 设置 ---------- */
+  const DEFAULT_SETTINGS = { work: 25, short: 5, long: 15, sound: true, autoNext: false };
+  let settings = { ...DEFAULT_SETTINGS, ...load('toolbox.timer.settings', {}) };
+  const clampInt = (v, lo, hi, dft) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dft; };
+  const SETTING_LIMITS = { work: 180, short: 60, long: 90 };
+  for (const k of ['work', 'short', 'long']) settings[k] = clampInt(settings[k], 1, SETTING_LIMITS[k], DEFAULT_SETTINGS[k]);
+  save('toolbox.timer.settings', settings);
+
+  /* ---------- 计时器（时间戳算法：后台标签页不漂移） ---------- */
+  const MODE_LABEL = { work: '专注中', short: '短休息', long: '长休息' };
+  const RING_C = 2 * Math.PI * 88;
+  const BASE_TITLE = document.title;
+
+  const timer = {
+    mode: 'work',          // work | short | long
+    running: false,
+    endAt: 0,              // 运行中的结束时间戳（ms）
+    remaining: settings.work * 60000,  // 暂停时的剩余毫秒
+    session: 1,            // 当前是第几个番茄
+    runMinutes: 0,         // 本次专注开始时的计划分钟数（用于统计）
+  };
+
+  // 恢复上次状态：运行中且未到期 → 继续倒计时；已过期 → 直接结算（不自动开始下一段）
+  const saved = load('toolbox.timer.state', null);
+  if (saved && MODE_LABEL[saved.mode]) {
+    timer.mode = saved.mode;
+    timer.session = clampInt(saved.session, 1, 9999, 1);
+    timer.running = !!saved.running;
+    timer.endAt = Number(saved.endAt) || 0;
+    timer.remaining = Math.min(Math.max(Number(saved.remaining) || 0, 0), settings[saved.mode] * 60000);
+    timer.runMinutes = clampInt(saved.runMinutes, 0, 180, 0);
+  }
+  const expiredWhileAway = timer.running && timer.endAt <= Date.now();
+
+  const persistTimer = () => save('toolbox.timer.state', {
+    mode: timer.mode, running: timer.running, endAt: timer.endAt,
+    remaining: timer.remaining, session: timer.session, runMinutes: timer.runMinutes,
+  });
+
+  /* ---------- 统计 ---------- */
+  const stats = load('toolbox.timer.stats', {});
+  function recordStats(minutes) {
+    const k = todayKey();
+    const d = stats[k] || { count: 0, min: 0 };
+    d.count += 1; d.min += minutes;
+    stats[k] = d;
+    save('toolbox.timer.stats', stats);
+    renderStats();
+  }
+  function renderStats() {
+    const today = stats[todayKey()] || { count: 0, min: 0 };
+    let tc = 0, tm = 0;
+    for (const d of Object.values(stats)) { tc += d.count; tm += d.min; }
+    $('#st-session').textContent = timer.session;
+    $('#st-today').textContent = `${today.count} 次 / ${today.min} 分钟`;
+    $('#st-total').textContent = `${tc} 次 / ${tm} 分钟`;
+
+    const weekLabels = ['日', '一', '二', '三', '四', '五', '六'];
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      const rec = stats[todayKey(d)] || { min: 0 };
+      days.push({ label: weekLabels[d.getDay()], min: rec.min, today: i === 0, date: d });
+    }
+    const max = Math.max(1, ...days.map((d) => d.min));
+    $('#week-bars').innerHTML = days.map((d) =>
+      `<div class="wbar ${d.today ? 'today' : ''}" title="${d.date.getMonth() + 1}月${d.date.getDate()}日 专注 ${d.min} 分钟">
+         <i style="height:${d.min ? Math.max(6, Math.round(d.min / max * 100)) : 3}%"></i>
+         <span>${d.today ? '今' : d.label}</span>
+       </div>`).join('');
+  }
+
+  /* ---------- 音效：三音上行完成铃 ---------- */
+  let audioCtx = null;
+  function playChime() {
+    if (!settings.sound) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t0 = audioCtx.currentTime;
+      [523.25, 659.25, 783.99].forEach((freq, i) => {  // C5 E5 G5
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.frequency.value = freq;
+        const at = t0 + i * 0.18;
+        gain.gain.setValueAtTime(0.18, at);
+        gain.gain.exponentialRampToValueAtTime(0.01, at + 0.4);
+        osc.start(at); osc.stop(at + 0.42);
+      });
+    } catch {}
+  }
+
+  /* ---------- 计时器渲染与控制 ---------- */
+  function renderTimer() {
+    const total = settings[timer.mode] * 60000;
+    const rem = timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.remaining;
+    $('#time-display').textContent = fmtMS(rem);
+    $('#mode-label').textContent = timer.running ? MODE_LABEL[timer.mode]
+      : (timer.mode === 'work' ? '准备开始专注' : '休息一下');
+    const progress = 1 - rem / total;
+    $('#ring').style.strokeDashoffset = String(RING_C * (1 - Math.min(1, Math.max(0, progress))));
+    $('#ring').classList.toggle('break', timer.mode !== 'work');
+    document.querySelectorAll('#mode-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === timer.mode));
+    $('#btn-start').hidden = timer.running;
+    $('#btn-pause').hidden = !timer.running;
+    document.title = timer.running ? `${fmtMS(rem)} · ${MODE_LABEL[timer.mode]}` : BASE_TITLE;
+    $('#st-session').textContent = timer.session;
+  }
+
+  function startTimer() {
+    if (timer.running) return;
+    if (timer.mode === 'work') timer.runMinutes = settings.work;
+    timer.endAt = Date.now() + timer.remaining;
+    timer.running = true;
+    persistTimer(); renderTimer();
+  }
+  function pauseTimer() {
+    if (!timer.running) return;
+    timer.remaining = Math.max(0, timer.endAt - Date.now());
+    timer.running = false;
+    persistTimer(); renderTimer();
+  }
+  function resetTimer() {
+    timer.running = false;
+    timer.remaining = settings[timer.mode] * 60000;
+    persistTimer(); renderTimer();
+  }
+  function switchMode(mode) {
+    if (!MODE_LABEL[mode]) return;
+    timer.mode = mode;
+    timer.running = false;
+    timer.remaining = settings[mode] * 60000;
+    persistTimer(); renderTimer();
+  }
+  function completeTimer(allowAutoStart = true) {
+    const wasWork = timer.mode === 'work';
+    if (wasWork) { timer.session += 1; recordStats(timer.runMinutes || settings.work); }
+    playChime();
+    notify(wasWork ? '专注完成，休息一下吧！' : '休息结束，继续专注！');
+    const next = wasWork ? (timer.session % 4 === 0 ? 'long' : 'short') : 'work';
+    switchMode(next);
+    if (allowAutoStart && settings.autoNext) startTimer();
+  }
+  function tick() {
+    if (!timer.running) return;
+    if (Date.now() >= timer.endAt) { completeTimer(); return; }
+    renderTimer();
+  }
+  setInterval(tick, 250);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+
+  $('#btn-start').onclick = startTimer;
+  $('#btn-pause').onclick = pauseTimer;
+  $('#btn-reset').onclick = resetTimer;
+  $('#mode-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (btn) switchMode(btn.dataset.mode);
+  });
+
+  /* ---------- 设置区绑定 ---------- */
+  const bindNum = (key, inputId) => {
+    const input = $(inputId);
+    input.value = settings[key];
+    input.addEventListener('change', () => {
+      settings[key] = clampInt(input.value, +input.min, +input.max, DEFAULT_SETTINGS[key]);
+      input.value = settings[key];
+      save('toolbox.timer.settings', settings);
+      if (!timer.running && timer.mode === key) resetTimer();
+      else renderTimer();
+    });
+  };
+  bindNum('work', '#set-work'); bindNum('short', '#set-short'); bindNum('long', '#set-long');
+  const bindCheck = (key, inputId) => {
+    const input = $(inputId);
+    input.checked = !!settings[key];
+    input.addEventListener('change', () => { settings[key] = input.checked; save('toolbox.timer.settings', settings); });
+  };
+  bindCheck('sound', '#set-sound'); bindCheck('autoNext', '#set-autonext');
+
+  /* ---------- IndexedDB（待办 + 播放列表） ---------- */
+  const DB_NAME = 'toolboxTimerDB';
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('todos')) db.createObjectStore('todos', { keyPath: 'id', autoIncrement: true });
+        if (!db.objectStoreNames.contains('music')) db.createObjectStore('music', { keyPath: 'id', autoIncrement: true });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => {  // 打开失败（版本冲突等）删库重建
+        indexedDB.deleteDatabase(DB_NAME);
+        setTimeout(() => openDB().then(resolve, reject), 200);
+      };
+    });
+  }
+  let dbPromise = openDB();
+  const dbTx = (store, mode, fn) => dbPromise.then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = () => reject(tx.error);
+  }));
+  const dbAdd = (store, data) => dbTx(store, 'readwrite', (s) => s.add(data));
+  const dbGetAll = (store) => dbTx(store, 'readonly', (s) => s.getAll());
+  const dbDelete = (store, id) => dbTx(store, 'readwrite', (s) => s.delete(id));
+
+  /* ---------- 待办事项 ---------- */
+  async function renderTodos() {
+    const todos = await dbGetAll('todos').catch(() => []);
+    const box = $('#todo-list');
+    if (!todos.length) { box.innerHTML = '<div class="todo-empty">暂无待办，添加一条吧</div>'; return; }
+    box.innerHTML = todos.map((t) => `
+      <div class="todo-item ${t.completed ? 'done' : ''}" data-id="${t.id}">
+        <div class="todo-check" role="checkbox" aria-checked="${!!t.completed}" tabindex="0"></div>
+        <div class="todo-text">${escapeHtml(t.text)}</div>
+        <button class="todo-del" title="删除">✕</button>
+      </div>`).join('');
+  }
+  async function addTodo() {
+    const input = $('#todo-input');
+    const text = input.value.trim();
+    if (!text) return;
+    await dbAdd('todos', { text, completed: false, createdAt: new Date().toISOString() });
+    input.value = '';
+    renderTodos();
+  }
+  $('#todo-add').onclick = addTodo;
+  $('#todo-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') addTodo(); });
+  $('#todo-list').addEventListener('click', async (e) => {
+    const item = e.target.closest('.todo-item');
+    if (!item) return;
+    const id = Number(item.dataset.id);
+    if (e.target.closest('.todo-del')) { await dbDelete('todos', id); renderTodos(); return; }
+    if (e.target.closest('.todo-check')) {
+      const todos = await dbGetAll('todos');
+      const t = todos.find((x) => x.id === id);
+      if (t) await dbTx('todos', 'readwrite', (s) => s.put({ ...t, completed: !t.completed }));
+      renderTodos();
+    }
+  });
+
+  /* ---------- 音乐播放器（音频直链 / YouTube / B 站） ---------- */
+  const audio = $('#audio');
+  const AUDIO_RE = /\.(mp3|m4a|ogg|wav)(\?.*)?$/i;
+  const SRC_BADGE = { audio: '音频', youtube: 'YT', bilibili: 'B 站' };
+  let musicList = [];
+  let musicCur = -1;
+
+  const dbPut = (store, data) => dbTx(store, 'readwrite', (s) => s.put(data));
+
+  async function renderPlaylist() {
+    musicList = await dbGetAll('music').catch(() => []);
+    const box = $('#playlist');
+    if (!musicList.length) { box.innerHTML = '<div class="todo-empty" style="padding:16px 0">播放列表为空，添加一条链接吧</div>'; return; }
+    box.innerHTML = musicList.map((m, i) => {
+      const type = m.type || 'audio';
+      return `
+      <div class="track ${i === musicCur ? 'on' : ''}" data-i="${i}" title="${type === 'bilibili' ? 'B 站视频：播放与切歌请在视频窗口操作' : ''}">
+        <span class="idx">${i + 1}</span>
+        <span class="src-badge ${type}">${SRC_BADGE[type]}</span>
+        <span class="t">${escapeHtml(m.title || m.url)}</span>
+        <button class="del" title="移除">✕</button>
+      </div>`;
+    }).join('');
+  }
+
+  /* ----- 视频小窗（YouTube / B 站共用；隐藏时音频继续） ----- */
+  const videoWin = $('#video-win'), blFrame = $('#bl-frame');
+  let videoVisible = !!load('toolbox.timer.video', false);
+  function setVideoWin(show) {
+    videoVisible = show;
+    save('toolbox.timer.video', show);
+    videoWin.classList.toggle('show', show);
+  }
+  $('#video-close').onclick = () => setVideoWin(false);
+  $('#video-toggle').onclick = () => { setVideoWin(!videoVisible); toast(videoVisible ? '视频小窗已显示' : '视频已隐藏，音频继续'); };
+  setVideoWin(videoVisible);
+
+  /* ----- 视频小窗自由拖动：标题栏 pointer 拖拽，位置持久化，不超出视口 ----- */
+  const videoBar = $('#video-bar');
+  function applyVideoPos(x, y) {
+    const w = videoWin.offsetWidth || 336, h = videoWin.offsetHeight || 228;
+    x = Math.min(Math.max(0, x), Math.max(0, window.innerWidth - w));
+    y = Math.min(Math.max(0, y), Math.max(0, window.innerHeight - h));
+    videoWin.style.left = `${Math.round(x)}px`;
+    videoWin.style.top = `${Math.round(y)}px`;
+    videoWin.style.right = 'auto';
+    videoWin.style.bottom = 'auto';
+  }
+  const savedPos = load('toolbox.timer.videoPos', null);
+  if (savedPos && Number.isFinite(savedPos.x) && Number.isFinite(savedPos.y)) applyVideoPos(savedPos.x, savedPos.y);
+  videoBar.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#video-close')) return;
+    e.preventDefault();
+    const rect = videoWin.getBoundingClientRect();
+    const offX = e.clientX - rect.left, offY = e.clientY - rect.top;
+    try { videoBar.setPointerCapture(e.pointerId); } catch {}  // 合成事件无活动指针时忽略
+    const onMove = (ev) => applyVideoPos(ev.clientX - offX, ev.clientY - offY);
+    const onUp = () => {
+      videoBar.removeEventListener('pointermove', onMove);
+      videoBar.removeEventListener('pointerup', onUp);
+      videoBar.removeEventListener('pointercancel', onUp);
+      const r = videoWin.getBoundingClientRect();
+      save('toolbox.timer.videoPos', { x: r.left, y: r.top });
+    };
+    videoBar.addEventListener('pointermove', onMove);
+    videoBar.addEventListener('pointerup', onUp);
+    videoBar.addEventListener('pointercancel', onUp);
+  });
+  window.addEventListener('resize', () => {  // 视口缩小后把小窗拉回可见区域
+    if (videoWin.style.left) {
+      const r = videoWin.getBoundingClientRect();
+      applyVideoPos(r.left, r.top);
+    }
+  });
+
+  /* ----- YouTube IFrame 播放器（移植自 focus-timer：隐藏播放 + 153 重试） ----- */
+  let ytPlayer = null, ytPending = null, ytProgressTimer = null, yt153 = 0, ytApiAsked = false;
+  let ytReadyResolve;
+  const ytReady = new Promise((r) => { ytReadyResolve = r; });
+  window.onYouTubeIframeAPIReady = () => {
+    ytReadyResolve();
+    if (ytPending) { const v = ytPending; ytPending = null; initYTPlayer(v); }
+  };
+  function ensureYTAPI() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    if (!ytApiAsked) {
+      ytApiAsked = true;
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.async = false;
+      document.head.appendChild(s);
+    }
+    return ytReady;
+  }
+  function initYTPlayer(videoId) {
+    yt153 = 0;
+    if (ytPlayer && ytPlayer.loadVideoById) { ytPlayer.loadVideoById(videoId); return; }
+    $('#yt-holder').innerHTML = '<div id="yt-mount"></div>';  // Player 会替换目标节点，每次给新的
+    ytPlayer = new YT.Player('yt-mount', {
+      videoId,
+      playerVars: { playsinline: 1, controls: 0, disablekb: 1, iv_load_policy: 3, rel: 0 },
+      events: {
+        onReady: (e) => { e.target.setVolume(100); e.target.playVideo(); },
+        onStateChange: onYTState,
+        onError: onYTError,
+      },
+    });
+  }
+  function onYTState(e) {
+    const S = YT.PlayerState;
+    if (e.data === S.PLAYING) { setPlayingUI(true); startYTProgress(); }
+    else if (e.data === S.PAUSED || e.data === S.ENDED) {
+      setPlayingUI(false); stopYTProgress();
+      if (e.data === S.ENDED && musicList.length) playMusic(musicCur + 1);
+    } else if (e.data === S.UNSTARTED || e.data === S.CUED) {
+      setTimeout(() => { try { e.target.playVideo(); } catch {} }, 150);
+    }
+  }
+  function onYTError(e) {
+    const msgs = { 2: '无效 ID', 5: 'HTML5 错误', 100: '视频不存在', 101: '播放受限', 150: '播放受限', 153: '播放器错误' };
+    const vid = e.target?.getVideoData?.()?.video_id;
+    if (e.data === 153 && vid) {  // 153 需重试（最多 3 次线性退避，超限销毁重建）
+      yt153 += 1;
+      if (yt153 >= 3) {
+        yt153 = 0;
+        try { ytPlayer?.destroy(); } catch {}
+        ytPlayer = null;
+        initYTPlayer(vid);
+        return;
+      }
+      setTimeout(() => { try { ytPlayer.stopVideo(); ytPlayer.loadVideoById(vid); } catch {} }, yt153 * 1000);
+      return;
+    }
+    yt153 = 0;
+    toast('播放出错：' + (msgs[e.data] || e.data));
+  }
+  function startYTProgress() {
+    stopYTProgress();
+    ytProgressTimer = setInterval(() => {
+      if (!ytPlayer?.getCurrentTime) return;
+      const c = ytPlayer.getCurrentTime(), d = ytPlayer.getDuration();
+      if (d > 0) {
+        $('#music-fill').style.width = `${(c / d) * 100}%`;
+        $('#music-sub').textContent = `${fmtSec(c)} / ${fmtSec(d)} · YouTube`;
+      }
+    }, 500);
+  }
+  function stopYTProgress() { if (ytProgressTimer) { clearInterval(ytProgressTimer); ytProgressTimer = null; } }
+
+  /* ----- 三来源分发 ----- */
+  function setPlayingUI(p) {
+    $('#disc').classList.toggle('spin', p);
+    $('#music-toggle').textContent = p ? '暂停' : '播放';
+  }
+  function playMusic(i) {
+    if (!musicList.length) { toast('播放列表为空'); return; }
+    musicCur = (i + musicList.length) % musicList.length;
+    const item = musicList[musicCur];
+    renderPlaylist();
+    $('#music-title').textContent = item.title || item.url;
+
+    if (item.type === 'youtube') {
+      audio.pause(); audio.removeAttribute('src');
+      blFrame.style.display = 'none';
+      $('#yt-holder').style.display = 'block';
+      $('#music-sub').textContent = 'YouTube';
+      if (window.YT && window.YT.Player) initYTPlayer(item.vid);
+      else { ytPending = item.vid; ensureYTAPI(); toast('YouTube 播放器加载中…'); }
+    } else if (item.type === 'bilibili') {
+      audio.pause(); audio.removeAttribute('src');
+      stopYTProgress();
+      try { ytPlayer?.stopVideo?.(); } catch {}
+      $('#yt-holder').style.display = 'none';
+      blFrame.style.display = 'block';
+      blFrame.src = `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(item.vid)}&autoplay=1&danmaku=0&high_quality=1`;
+      if (!videoVisible) setVideoWin(true);  // B 站需要在可见窗口中播放
+      setPlayingUI(true);
+      $('#music-sub').textContent = 'B 站视频 · 在视频窗口中控制播放';
+    } else {
+      stopYTProgress();
+      try { ytPlayer?.stopVideo?.(); } catch {}
+      blFrame.src = 'about:blank';
+      audio.src = item.url;
+      audio.play().catch(() => toast('播放失败，请检查音频链接'));
+      $('#music-sub').textContent = '音频直链';
+    }
+  }
+  $('#music-toggle').onclick = () => {
+    const item = musicList[musicCur];
+    if (!item) { playMusic(0); return; }
+    if (item.type === 'youtube') {
+      if (!ytPlayer?.playVideo) { toast('YouTube 播放器加载中…'); return; }
+      ytPlayer.getPlayerState?.() === 1 ? ytPlayer.pauseVideo() : ytPlayer.playVideo();
+    } else if (item.type === 'bilibili') {
+      videoVisible ? toast('B 站视频请在视频小窗中控制播放') : setVideoWin(true);
+    } else {
+      audio.paused ? audio.play().catch(() => toast('播放失败，请检查音频链接')) : audio.pause();
+    }
+  };
+  $('#music-prev').onclick = () => playMusic(musicCur - 1);
+  $('#music-next').onclick = () => playMusic(musicCur + 1);
+  $('#playlist').addEventListener('click', async (e) => {
+    const row = e.target.closest('.track');
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    if (e.target.closest('.del')) {
+      await dbDelete('music', musicList[i].id);
+      if (i === musicCur) {
+        audio.pause(); audio.removeAttribute('src');
+        try { ytPlayer?.stopVideo?.(); } catch {}
+        blFrame.src = 'about:blank'; stopYTProgress(); setPlayingUI(false);
+        musicCur = -1;
+        $('#music-title').textContent = '未在播放';
+      } else if (i < musicCur) musicCur -= 1;
+      renderPlaylist();
+      return;
+    }
+    playMusic(i);
+  });
+
+  async function addMusic() {
+    const urlInput = $('#music-url'), nameInput = $('#music-name');
+    const url = urlInput.value.trim();
+    if (!url) { toast('请输入链接'); return; }
+    const name = nameInput.value.trim();
+    const createdAt = new Date().toISOString();
+    if (AUDIO_RE.test(url)) {
+      await dbAdd('music', { url, title: name, type: 'audio', createdAt });
+    } else {
+      let m;
+      try {
+        const res = await fetch('/api/meta?url=' + encodeURIComponent(url));
+        m = await res.json().catch(() => null);
+        if (!res.ok || !m?.type) { toast(m?.detail || '不支持的链接'); return; }
+      } catch { toast('链接解析失败，请稍后重试'); return; }
+      await dbAdd('music', { url, title: name || m.title, type: m.type, vid: m.id, createdAt });
+    }
+    urlInput.value = ''; nameInput.value = '';
+    renderPlaylist();
+    toast('已添加到播放列表');
+  }
+  $('#music-add').onclick = addMusic;
+  $('#music-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') addMusic(); });
+
+  audio.addEventListener('timeupdate', () => {
+    if (audio.duration && !audio.paused) {
+      $('#music-fill').style.width = `${(audio.currentTime / audio.duration) * 100}%`;
+      $('#music-sub').textContent = `${fmtSec(audio.currentTime)} / ${fmtSec(audio.duration)} · 音频直链`;
+    }
+  });
+  audio.addEventListener('ended', () => { if (musicList.length) playMusic(musicCur + 1); });
+  audio.addEventListener('error', () => { if (audio.src) toast('音频加载失败，请检查链接'); });
+  audio.addEventListener('play', () => setPlayingUI(true));
+  audio.addEventListener('pause', () => setPlayingUI(false));
+  $('#music-progress').addEventListener('click', (e) => {
+    const item = musicList[musicCur];
+    if (!item) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    if (item.type === 'youtube') {
+      if (ytPlayer?.seekTo) ytPlayer.seekTo(pct * (ytPlayer.getDuration() || 0), true);
+    } else if (!item.type || item.type === 'audio') {
+      if (audio.duration) audio.currentTime = pct * audio.duration;
+    }
+  });
+
+  /* ---------- 快捷键：Space 开始/暂停 · R 重置 · 1/2/3 切换模式 ---------- */
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (e.code === 'Space') { e.preventDefault(); timer.running ? pauseTimer() : startTimer(); }
+    else if (e.key === 'r' || e.key === 'R') resetTimer();
+    else if (e.key === '1') switchMode('work');
+    else if (e.key === '2') switchMode('short');
+    else if (e.key === '3') switchMode('long');
+  });
+
+  /* ---------- 初始化 ---------- */
+  renderNav('timer');
+  renderTimer();
+  renderStats();
+  renderTodos();
+  renderPlaylist();
+  if (expiredWhileAway) completeTimer(false);  // 页面关闭期间已到期的阶段：现在结算，但不自动开始下一段
+})();
+</script>
+</body>
+</html>

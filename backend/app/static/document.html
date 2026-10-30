@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ToolBox · 文档工具</title>
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/shared.js"></script>
+<link rel="stylesheet" href="/static/common.css">
+<script src="/static/wallpaper.js" defer></script>
+<style>
+  .doc-shell {
+    display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px;
+    align-items: start; margin-top: 4px;
+  }
+  .tool-sidebar {
+    align-self: start; position: sticky; top: 20px; padding: 9px;
+    border: 1px solid var(--glass-border); border-radius: 20px; background: var(--glass-bg);
+    box-shadow: var(--shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  }
+  .tool-tabs { display: grid; gap: 4px; }
+  .tool-tab {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    width: 100%; min-height: 44px; padding: 9px 11px; border: 0; border-radius: 13px;
+    background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; text-align: left; transition: background .16s ease, color .16s ease;
+  }
+  .tool-tab .num {
+    width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 8px;
+    background: rgba(120,120,128,.12); color: var(--ink-3); font-size: 11.5px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .tool-tab .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-tab:hover { background: rgba(120,120,128,.10); color: var(--ink); }
+  .tool-tab.on { background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(79,110,247,.22); }
+  .tool-tab.on .num { background: rgba(255,255,255,.22); color: #fff; }
+  .doc-panel { margin-bottom: 0; }
+  .doc-panel[hidden] { display: none !important; }
+  .image-root { min-width: 0; }
+
+    /* 图片工具专属样式（容器/导航/卡片/按钮等共享样式见 common.css） */
+
+  /* Apple 式 Bento 工作区：输入与格式选择并排，结果独占下一行 */
+  .workflow { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 20px; align-items: start; }
+  .workflow .card { margin-bottom: 0; }
+  @media (max-width: 960px) { .workflow { grid-template-columns: 1fr; } }
+
+  /* 大号上传区 */
+  .dropzone.big {
+    min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 32px 24px; border-radius: 20px;
+  }
+  .dropzone .icon {
+    width: 52px; height: 52px; border-radius: 18px; background: var(--accent-soft); color: var(--accent-deep);
+    display: flex; align-items: center; justify-content: center; font-size: 23px; margin-bottom: 12px;
+  }
+  .dropzone .t { font-weight: 600; color: var(--ink); }
+  .dropzone .s { color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+
+  .filelist { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .fileitem {
+    display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: 16px; background: #fff;
+  }
+  .fileitem img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #f0f1f3; }
+  .fileitem .name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fileitem .size { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+  .fileitem .del {
+    border: none; background: none; color: var(--ink-3); font-size: 17px; cursor: pointer; padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .fileitem .del:hover { color: var(--red); background: #fdf0f0; }
+
+  /* 格式选择 */
+  .formats { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; }
+  .fmt {
+    border: 1px solid var(--line); border-radius: 16px; padding: 14px; cursor: pointer;
+    transition: all .18s ease; background: #fff;
+  }
+  .fmt:hover { border-color: #c7cbd4; transform: translateY(-1px); }
+  .fmt.active { border-color: rgba(79,110,247,.42); background: var(--accent-soft); box-shadow: 0 0 0 3px rgba(79,110,247,.10); }
+  .fmt .ext { font-weight: 620; font-size: 14px; }
+  .fmt .desc { color: var(--ink-2); font-size: 12px; line-height: 1.45; margin-top: 3px; }
+  .fmt.active .ext { color: var(--accent-deep); }
+
+  .convert-actions { margin-top: 20px; }
+  .btn-primary.big { width: 100%; font-size: 15px; border-radius: 16px; padding: 13px 30px; }
+
+  /* 结果 */
+  .badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; font-weight: 600; }
+  .badge.text { background: var(--accent-soft); color: var(--accent-deep); }
+  .badge.table { background: var(--green-soft); color: var(--green); }
+  .pageblock { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #fff; }
+  .pageblock .ph {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fafafa;
+    border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2);
+  }
+  .preview {
+    padding: 12px 14px; max-height: 180px; overflow: auto; font-size: 13.5px; color: var(--ink-2);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .dl {
+    display: block; text-align: center; margin-top: 18px; padding: 13px; border-radius: 16px;
+    background: var(--green); color: #fff; text-decoration: none; font-weight: 600; font-size: 15.5px;
+  }
+  .dl:hover { filter: brightness(.94); }
+
+  .hint { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; text-align: center; }
+  .alert.warn { background: #fff8e8; color: #8a5a00; border: 1px solid #f0d9ad; }
+  .html-file .path { flex: 1; min-width: 0; font-size: 13px; }
+  .html-file .path small { display: block; color: var(--ink-3); font-size: 11.5px; }
+  .html-editor-grid { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: 20px; align-items: start; }
+  .html-left { display: grid; gap: 20px; }
+  .editor-toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .editor-toolbar .mini { min-width: 34px; min-height: 34px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; cursor: pointer; }
+  .editor-toolbar .mini:disabled { opacity: .42; cursor: not-allowed; }
+  .editor-toolbar input[type="number"] { width: 68px; min-height: 34px; border: 1px solid var(--line); border-radius: 10px; padding: 5px 7px; }
+  .editor-toolbar input[type="text"] { width: 190px; min-height: 34px; border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px; color: var(--ink); }
+  .editor-toolbar input[type="color"] { width: 42px; height: 34px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .source-tabs { display: flex; gap: 6px; overflow-x: auto; margin-top: 14px; }
+  .source-tabs button { flex: 0 0 auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; background: #fff; color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+  .source-tabs button.active { border-color: rgba(79,110,247,.45); background: var(--accent-soft); color: var(--accent-deep); }
+  .source-editor { width: 100%; min-height: 240px; resize: vertical; margin-top: 8px; border: 1px solid var(--line); border-radius: 13px; padding: 12px; color: var(--ink); background: #fff; font: 12.5px/1.6 "SF Mono",Menlo,Consolas,monospace; }
+  .preview-shell { position: relative; margin-top: 14px; border: 1px solid var(--line); border-radius: 15px; background: #fff; min-height: 620px; }
+  #html-preview { width: 100%; height: 620px; border: 0; display: block; background: #fff; }
+  .preview-loading[hidden] { display: none !important; }
+  .preview-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); background: rgba(255,255,255,.72); }
+  .editor-status { color: var(--ink-3); font-size: 12.5px; margin-top: 10px; }
+
+
+      .md-workflow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: stretch; }
+    @media (max-width: 960px) { .md-workflow { grid-template-columns: 1fr; } }
+    .md-workflow > .card { display: flex; flex-direction: column; }
+    .card h2 { margin-bottom: 15px; }
+    .markdown-input {
+      width: 100%; min-height: 480px; flex: 1 1 auto; resize: vertical; border: 1px solid var(--line); border-radius: 15px;
+      padding: 14px 15px; outline: none; color: var(--ink); background: #fff;
+      font: 13px/1.65 "SF Mono", Menlo, Consolas, monospace; transition: border-color .18s, box-shadow .18s;
+    }
+    .markdown-input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+    .image-list { display: grid; gap: 8px; margin-top: 12px; }
+    .image-item {
+      display: grid; grid-template-columns: 34px minmax(0,1fr) auto auto; align-items: center; gap: 8px;
+      padding: 7px; border: 1px solid var(--line); border-radius: 12px; background: #fafafa;
+    }
+    .image-item img { width: 34px; height: 34px; object-fit: cover; border-radius: 8px; background: #fff; }
+    .image-item strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .image-item small { color: var(--ink-3); font-size: 11.5px; }
+    .image-item .mini {
+      min-height: 31px; padding: 6px 9px; border: none; border-radius: 9px; background: transparent;
+      color: var(--accent-deep); font-size: 12px; cursor: pointer;
+    }
+    .image-item .del {
+      width: 28px; height: 28px; border: none; border-radius: 50%; color: var(--red);
+      background: var(--red-soft); font-size: 14px; cursor: pointer;
+    }
+    .preview-frame {
+      width: 100%; min-height: 620px; flex: 1 1 auto; border: 1px solid var(--line); border-radius: 15px;
+      background: #fff; display: block;
+    }
+    .warn-list { display: grid; gap: 7px; }
+    .warn-list .alert { margin-top: 0; }
+    .preview-loading { opacity: .55; pointer-events: none; }
+    .action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hint { color: var(--ink-3); font-size: 12.5px; margin-top: 12px; }
+    @media (max-width: 620px) { .markdown-input { min-height: 340px; } .preview-frame { min-height: 500px; } }
+  
+
+  @media (max-width: 960px) {
+    .doc-shell { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .tool-sidebar { position: sticky; top: 10px; z-index: 20; }
+    .tool-tabs { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+    .tool-tabs::-webkit-scrollbar { display: none; }
+    .tool-tab { width: max-content; min-width: 136px; grid-template-columns: auto auto; }
+    .workflow, .md-workflow, .html-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding-inline: 16px; }
+    footer { line-height: 1.7; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="tabs">
+      <a href="/">首页</a>
+      <a href="/document" class="active">文档工具</a>
+      <a href="/json">JSON 工具</a>
+      <a href="/devtools">开发工具</a>
+      <a href="/timer">专注计时器</a>
+    </nav>
+
+    <div class="doc-shell">
+      <aside class="tool-sidebar">
+        <div class="tool-tabs" id="doc-tabs" role="tablist" aria-label="文档工具">
+          <button class="tool-tab on" id="tool-image" type="button" role="tab" data-tool="image" aria-controls="panel-image" aria-selected="true" tabindex="0"><span class="num">1</span><span class="name">图片转文档</span></button>
+          <button class="tool-tab" id="tool-markdown" type="button" role="tab" data-tool="markdown" aria-controls="panel-markdown" aria-selected="false" tabindex="-1"><span class="num">2</span><span class="name">Markdown</span></button>
+          <button class="tool-tab" id="tool-html" type="button" role="tab" data-tool="html" aria-controls="panel-html" aria-selected="false" tabindex="-1"><span class="num">3</span><span class="name">HTML 转换</span></button>
+        </div>
+      </aside>
+
+      <main>
+        <section class="doc-panel" id="panel-image" role="tabpanel" aria-labelledby="tool-image">
+          <div id="app" class="image-root">
+<div class="workflow">
+  <section class="card">
+    <h2><span class="step">1</span>上传图片</h2>
+    <div class="dropzone big" :class="{ over: dragging }"
+         @click="fileInput?.click()"
+         @dragover.prevent="dragging = true"
+         @dragleave.prevent="dragging = false"
+         @drop.prevent="onDrop">
+      <div class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="3"></rect>
+          <circle cx="8.5" cy="10" r="1.6"></circle>
+          <path d="M20 15.5l-4.2-4.2a2 2 0 0 0-2.8 0L6 18"></path>
+        </svg>
+      </div>
+      <div class="t">点击选择或拖拽图片到此处</div>
+      <div class="s">支持 png / jpg / jpeg / webp / bmp / tiff，最多 20 张，单张 ≤ 30MB</div>
+    </div>
+    <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="onPick">
+    <div class="filelist" v-if="files.length">
+      <div class="fileitem" v-for="(f, i) in files" :key="f.id">
+        <img :src="f.url" alt="">
+        <span class="name">{{ i + 1 }}. {{ f.name }}</span>
+        <span class="size">{{ fmtSize(f.size) }}</span>
+        <button class="del" @click="removeFile(i)" title="移除">✕</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>选择目标格式</h2>
+    <div class="formats">
+      <div class="fmt" v-for="f in formats" :key="f.ext"
+           :class="{ active: target === f.ext }" @click="target = f.ext">
+        <div class="ext">{{ f.label }}</div>
+        <div class="desc">{{ f.desc }}</div>
+      </div>
+    </div>
+    <div class="convert-actions">
+      <button class="btn btn-primary big" :disabled="!canConvert || loading" @click="convert">
+        <span v-if="loading" class="spinner"></span>{{ loading ? '识别转换中…' : '开始转换' }}
+      </button>
+    </div>
+    <div class="hint">多张图片将按顺序合并为一个文档 · 识别在本地完成，图片不会上传到外部</div>
+    <div class="alert err" v-if="error">{{ error }}</div>
+  </section>
+  </div>
+
+  <section class="card" v-if="result">
+    <h2><span class="step">3</span>转换结果</h2>
+    <div class="pageblock" v-for="p in result.pages" :key="p.index" style="margin-bottom: 12px;">
+      <div class="ph">
+        <span class="badge" :class="p.kind">{{ p.kind === 'table' ? '表格' : '文本' }}</span>
+        <span>第 {{ p.index + 1 }} 张图片</span>
+      </div>
+      <div class="preview">{{ p.text || '（未识别到内容）' }}</div>
+    </div>
+    <a class="dl" :href="result.download_url" :download="result.filename">下载 {{ result.filename }}</a>
+  </section>
+
+  
+          </div>
+        </section>
+
+        <section class="doc-panel" id="panel-markdown" role="tabpanel" aria-labelledby="tool-markdown" hidden>
+          <div class="md-workflow">
+      <section class="card">
+        <h2><span class="step">1</span>Markdown 内容</h2>
+        <textarea id="markdown-input" class="markdown-input" spellcheck="false" placeholder="粘贴 Markdown，或把 .md / 图片拖到这里…"></textarea>
+        <div class="dropzone" id="markdown-drop">点击选择 .md 文件，或拖入 Markdown / 图片</div>
+        <input id="markdown-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+        <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+
+        <div class="action-row" style="margin-top:14px">
+          <button class="btn btn-ghost" id="add-images" type="button">添加图片</button>
+          <button class="btn btn-ghost" id="sample-markdown" type="button">示例</button>
+          <button class="btn btn-ghost" id="clear-markdown" type="button">清空</button>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn btn-ghost" id="download-html" type="button">下载 HTML</button>
+          <button class="btn btn-primary" id="download-pdf" type="button">下载 PDF</button>
+        </div>
+
+        <div class="image-list" id="image-list"></div>
+        <div class="stats" id="content-stats"></div>
+        <div class="warn-list" id="warning-list"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">2</span>实时预览</h2>
+        <iframe id="markdown-preview" class="preview-frame" sandbox="" title="Markdown 预览"></iframe>
+        <p class="hint" style="margin-top:12px">图片会内嵌到导出文件；远程链接仅显示占位。HTML 不包含脚本，PDF 在本地生成。</p>
+      </section>
+    </div>
+        </section>
+
+        <section class="doc-panel" id="panel-html" role="tabpanel" aria-labelledby="tool-html" hidden>
+          <div class="html-editor-grid">
+            <div class="html-left">
+              <section class="card">
+                <h2><span class="step">1</span>上传 HTML</h2>
+                <div class="dropzone" id="html-drop">点击选择 HTML 与资源文件，或拖拽到此处</div>
+                <input id="html-file" type="file" multiple hidden>
+                <input id="html-folder" type="file" webkitdirectory directory multiple hidden>
+                <div class="action-row" style="margin-top:12px">
+                  <button class="btn btn-ghost" id="select-html-files" type="button">选择文件</button>
+                  <button class="btn btn-ghost" id="select-html-folder" type="button">选择文件夹</button>
+                  <button class="btn btn-ghost" id="clear-html-files" type="button">清空</button>
+                </div>
+                <div class="filelist" id="html-file-list"></div>
+                <p class="hint">入口建议为 index.html；CSS / JS / 图片 / 字体保持原相对路径。最多 100 个文件，单文件 ≤ 20MB，总计 ≤ 100MB。</p>
+              </section>
+
+              <section class="card">
+                <h2><span class="step">3</span>选择导出格式</h2>
+                <div class="formats" id="html-formats">
+                  <button class="fmt active" type="button" data-format="pdf"><span class="ext">PDF</span><span class="desc">A4 分页，保留背景与 @page</span></button>
+                  <button class="fmt" type="button" data-format="png"><span class="ext">按页 PNG</span><span class="desc">多页自动打包 ZIP</span></button>
+                  <button class="fmt" type="button" data-format="long_png"><span class="ext">整页长图</span><span class="desc">1280px 完整网页截图</span></button>
+                </div>
+                <div class="convert-actions">
+                  <button class="btn btn-primary big" id="html-convert" type="button" disabled>导出当前编辑</button>
+                </div>
+                <div class="stats" id="html-stats">未选择文件</div>
+                <div class="alert err" id="html-error" hidden></div>
+                <div id="html-result" hidden>
+                  <a class="dl" id="html-download" href="#">下载文件</a>
+                  <div class="warn-list" id="html-warnings" style="margin-top:12px"></div>
+                </div>
+                <p class="hint">导出会使用当前可视化修改；未保存的 CSS / JS 修改也会一并导出。</p>
+              </section>
+            </div>
+
+            <section class="card">
+              <h2><span class="step">2</span>预览与编辑</h2>
+              <div class="editor-toolbar" id="html-editor-toolbar">
+                <button class="mini" id="editor-bold" type="button" disabled title="粗体"><strong>B</strong></button>
+                <button class="mini" id="editor-italic" type="button" disabled title="斜体"><em>I</em></button>
+                <span class="spacer" style="width:2px"></span>
+                <label class="hint" style="margin:0">文字 <input id="editor-text" type="text" placeholder="选择文本后编辑" disabled></label>
+                <button class="mini" data-align="left" type="button" disabled title="左对齐">⇤</button>
+                <button class="mini" data-align="center" type="button" disabled title="居中">≡</button>
+                <button class="mini" data-align="right" type="button" disabled title="右对齐">⇥</button>
+                <label class="hint" style="margin:0">字号 <input id="editor-font-size" type="number" min="8" max="96" step="1" disabled></label>
+                <label class="hint" style="margin:0">颜色 <input id="editor-color" type="color" value="#111111" disabled></label>
+                <span class="spacer" style="flex:1"></span>
+                <button class="btn btn-ghost" id="editor-replace-image" type="button" disabled>替换图片</button>
+                <button class="btn btn-ghost" id="editor-hide" type="button" disabled>隐藏</button>
+                <button class="btn btn-ghost" id="editor-delete" type="button" disabled>删除</button>
+              </div>
+              <input id="editor-image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+              <div class="preview-shell">
+                <iframe id="html-preview" sandbox="allow-scripts" title="HTML 可视化预览"></iframe>
+                <div class="preview-loading" id="html-preview-loading" hidden>加载预览…</div>
+              </div>
+              <div class="editor-status" id="html-editor-status">选择文件后自动创建安全预览；点击页面元素即可编辑文字或替换图片。</div>
+              <div id="source-editor-block" hidden>
+                <div class="source-tabs" id="html-source-tabs" role="tablist" aria-label="HTML 资源源码"></div>
+                <textarea id="html-source-editor" class="source-editor" spellcheck="false" aria-label="CSS / JavaScript 源码编辑"></textarea>
+                <div class="action-row" style="margin-top:10px">
+                  <button class="btn btn-primary" id="save-source" type="button">保存源码并刷新</button>
+                  <button class="btn btn-ghost" id="save-all-edits" type="button">保存全部编辑</button>
+                </div>
+              </div>
+              <p class="hint">远程资源会被阻止；编辑仅保留在本机和导出结果中。</p>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer>文档内容与图片均在本地处理，不会上传到外部服务</footer>
+  </div>
+
+  <script>
+  (() => {
+    initTabs({
+      container: '#doc-tabs',
+      order: ['image', 'markdown', 'html'],
+      defaultTool: 'image',
+    });
+  })();
+  </script>
+
+  <script>
+const { createApp, ref, computed } = Vue;
+
+createApp({
+  setup() {
+    const files = ref([]);
+    const dragging = ref(false);
+    const fileInput = ref(null);
+    const target = ref('docx');
+    const loading = ref(false);
+    const error = ref('');
+    const result = ref(null);
+    let uid = 0;
+
+    const formats = [
+      { ext: 'docx', label: 'Word (.docx)', desc: '可编辑，段落与表格' },
+      { ext: 'pdf',  label: 'PDF（可搜索）', desc: '保留原图，可复制搜索' },
+      { ext: 'xlsx', label: 'Excel (.xlsx)', desc: '表格转工作表' },
+      { ext: 'txt',  label: 'TXT', desc: '纯文本' },
+      { ext: 'md',   label: 'Markdown', desc: '标题与表格语法' },
+    ];
+
+    const canConvert = computed(() => files.value.length > 0 && target.value);
+
+    function addFiles(list) {
+      error.value = '';
+      for (const file of list) {
+        if (files.value.length >= 20) break;
+        if (!file.type.startsWith('image/')) continue;
+        files.value.push({ id: ++uid, name: file.name, size: file.size, file, url: URL.createObjectURL(file) });
+      }
+    }
+    function onDrop(e) { dragging.value = false; addFiles(e.dataTransfer.files); }
+    function onPick(e) { addFiles(e.target.files); e.target.value = ''; }
+    function removeFile(i) { URL.revokeObjectURL(files.value[i].url); files.value.splice(i, 1); }
+
+    async function convert() {
+      loading.value = true;
+      error.value = '';
+      result.value = null;
+      try {
+        const form = new FormData();
+        for (const f of files.value) form.append('files', f.file, f.name);
+        form.append('format', target.value);
+        const res = await fetch('/api/convert', { method: 'POST', body: form });
+        const data = await readJSON(res, `转换失败（${res.status}）`);
+        if (!res.ok) throw new Error(data.detail || `转换失败（${res.status}）`);
+        result.value = data;
+      } catch (e) {
+        error.value = e.message || '网络错误，请重试';
+      } finally {
+        loading.value = false;
+      }
+    }
+
+    return { files, dragging, fileInput, target, loading, error, result, formats,
+             canConvert, onDrop, onPick, removeFile, fmtSize, convert };
+  }
+}).mount('#app');
+
+  </script>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = (selector) => document.querySelector(selector);
+    const dropzone = $('#html-drop');
+    const list = $('#html-file-list');
+    const stats = $('#html-stats');
+    const errorBox = $('#html-error');
+    const result = $('#html-result');
+    const warnings = $('#html-warnings');
+    const button = $('#html-convert');
+    const preview = $('#html-preview');
+    const previewLoading = $('#html-preview-loading');
+    const editorStatus = $('#html-editor-status');
+    const toolbar = $('#html-editor-toolbar');
+    const sourceBlock = $('#source-editor-block');
+    const sourceTabs = $('#html-source-tabs');
+    const sourceEditor = $('#html-source-editor');
+    const boldButton = $('#editor-bold');
+    const italicButton = $('#editor-italic');
+    const alignButtons = Array.from(toolbar.querySelectorAll('[data-align]'));
+    const fontSize = $('#editor-font-size');
+    const textInput = $('#editor-text');
+    const color = $('#editor-color');
+    const replaceImageButton = $('#editor-replace-image');
+    const imageInput = $('#editor-image-file');
+    const hideButton = $('#editor-hide');
+    const deleteButton = $('#editor-delete');
+    const saveSourceButton = $('#save-source');
+
+    let sourceFiles = [];
+    let jobId = '';
+    let entryPath = '';
+    let editableFiles = [];
+    let activeSourcePath = '';
+    let sourceContents = new Map();
+    let dirtySources = new Set();
+    let visualDirty = false;
+    let selectedInfo = null;
+    let outputFormat = 'pdf';
+    let busy = false;
+    let downloadUrl = '';
+    let imageSequence = 0;
+
+    function normalizeUploads(selected) {
+      const raw = Array.from(selected || []);
+      if (!raw.length) return [];
+      const paths = raw.map((file) => file.webkitRelativePath || file.name);
+      const first = paths[0].split('/')[0];
+      const hasRoot = first && paths.every((path) => path.includes('/') && path.startsWith(`${first}/`));
+      return raw.map((file, index) => {
+        const path = hasRoot ? paths[index].slice(first.length + 1) : paths[index];
+        return {path, file, name: file.name};
+      });
+    }
+
+    function candidateEntry() {
+      const paths = sourceFiles.map((item) => item.path);
+      const html = paths.filter((path) => /\.(html?|htm)$/i.test(path));
+      return html.find((path) => path.toLowerCase().endsWith('/index.html') || path.toLowerCase() === 'index.html')
+        || html.find((path) => path.toLowerCase().endsWith('/index.htm') || path.toLowerCase() === 'index.htm')
+        || (html.length === 1 ? html[0] : '');
+    }
+
+    function updateToolbar() {
+      const hasSelection = !!selectedInfo;
+      boldButton.disabled = italicButton.disabled = !hasSelection;
+      alignButtons.forEach((item) => item.disabled = !hasSelection);
+      fontSize.disabled = color.disabled = !hasSelection;
+      hideButton.disabled = deleteButton.disabled = !hasSelection;
+      replaceImageButton.disabled = !selectedInfo?.isImage;
+      textInput.disabled = !selectedInfo?.isText;
+    }
+
+    function renderState() {
+      const total = sourceFiles.reduce((sum, item) => sum + item.file.size, 0);
+      const entry = candidateEntry();
+      stats.innerHTML = sourceFiles.length
+        ? `<b>${sourceFiles.length}</b> 个文件 · <b>${escapeHtml(fmtSize(total))}</b> · 入口 <b>${escapeHtml(entry || '待确定')}</b>`
+        : '未选择文件';
+      list.innerHTML = '';
+      sourceFiles.slice(0, 8).forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'fileitem html-file';
+        const name = document.createElement('span');
+        name.className = 'path';
+        name.textContent = item.path;
+        const size = document.createElement('small');
+        size.textContent = fmtSize(item.file.size);
+        name.appendChild(size);
+        const remove = document.createElement('button');
+        remove.className = 'del';
+        remove.type = 'button';
+        remove.title = '移除';
+        remove.textContent = '✕';
+        remove.disabled = !!jobId;
+        remove.addEventListener('click', () => {
+          if (jobId) return;
+          sourceFiles.splice(index, 1);
+          renderState();
+        });
+        row.append(name, remove);
+        list.appendChild(row);
+      });
+      if (sourceFiles.length > 8) {
+        const more = document.createElement('div');
+        more.className = 'hint';
+        more.style.textAlign = 'left';
+        more.textContent = `还有 ${sourceFiles.length - 8} 个文件未显示`;
+        list.appendChild(more);
+      }
+      button.disabled = busy || !jobId || !entry;
+      updateToolbar();
+    }
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+    }
+
+    function resetEditorState() {
+      jobId = entryPath = activeSourcePath = '';
+      editableFiles = [];
+      sourceContents = new Map();
+      dirtySources = new Set();
+      visualDirty = false;
+      selectedInfo = null;
+      textInput.value = '';
+      preview.src = 'about:blank';
+      sourceBlock.hidden = true;
+      sourceTabs.innerHTML = '';
+      sourceEditor.value = '';
+      updateToolbar();
+    }
+
+    async function setFiles(selected) {
+      const normalized = normalizeUploads(selected);
+      errorBox.hidden = true;
+      result.hidden = true;
+      warnings.innerHTML = '';
+      if (downloadUrl) { URL.revokeObjectURL(downloadUrl); downloadUrl = ''; }
+      resetEditorState();
+      sourceFiles = normalized;
+      if (sourceFiles.length > 100) {
+        sourceFiles = [];
+        showError('文件数量不能超过 100 个');
+      } else if (sourceFiles.length && !candidateEntry()) {
+        showError('请包含 index.html，或仅包含一个 HTML 入口文件');
+      }
+      renderState();
+      if (sourceFiles.length && candidateEntry()) await createPreview();
+    }
+
+    function appendFiles(form) {
+      sourceFiles.forEach((item) => form.append('files', item.file, item.name || item.file.name));
+      sourceFiles.forEach((item) => form.append('paths', item.path));
+    }
+
+    function encodedPreviewPath(path) {
+      return path.split('/').map(encodeURIComponent).join('/');
+    }
+
+    function previewUrl(path, editor = false) {
+      return `/api/html/preview/${jobId}/${encodedPreviewPath(path)}${editor ? '?editor=1' : ''}`;
+    }
+
+    async function createPreview() {
+      const entry = candidateEntry();
+      if (!entry) return;
+      previewLoading.hidden = false;
+      errorBox.hidden = true;
+      try {
+        const form = new FormData();
+        appendFiles(form);
+        const response = await fetch('/api/html/preview', {method: 'POST', body: form});
+        const data = await readJSON(response, '创建预览失败');
+        if (!response.ok) throw new Error(data.detail || '创建预览失败');
+        jobId = data.job_id;
+        entryPath = data.entry;
+        editableFiles = data.editable_files || [];
+        await loadSourceContents();
+        renderSourceTabs();
+        reloadPreview();
+        editorStatus.textContent = '预览已加载：点击页面元素后可直接修改文字，或使用上方工具。';
+      } catch (error) {
+        resetEditorState();
+        showError(error.message || '创建预览失败');
+      } finally {
+        renderState();
+      }
+    }
+
+    function reloadPreview() {
+      if (!jobId || !entryPath) return;
+      previewLoading.hidden = false;
+      selectedInfo = null;
+      visualDirty = false;
+      updateToolbar();
+      preview.src = `${previewUrl(entryPath, true)}&r=${Date.now()}`;
+    }
+
+    async function loadSourceContents() {
+      sourceContents = new Map();
+      await Promise.all(editableFiles.map(async (path) => {
+        const item = sourceFiles.find((source) => source.path === path);
+        sourceContents.set(path, item ? await item.file.text() : '');
+      }));
+      dirtySources = new Set();
+    }
+
+    function renderSourceTabs() {
+      sourceTabs.innerHTML = '';
+      sourceBlock.hidden = !editableFiles.length;
+      editableFiles.forEach((path) => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.textContent = path;
+        tab.className = path === activeSourcePath ? 'active' : '';
+        tab.addEventListener('click', () => {
+          activeSourcePath = path;
+          sourceEditor.value = sourceContents.get(path) || '';
+          renderSourceTabs();
+        });
+        sourceTabs.appendChild(tab);
+      });
+      if (!activeSourcePath && editableFiles.length) {
+        activeSourcePath = editableFiles[0];
+        sourceEditor.value = sourceContents.get(activeSourcePath) || '';
+        renderSourceTabs();
+      }
+    }
+
+    function setEditorStatus() {
+      const selected = selectedInfo ? `已选择 <b>&lt;${selectedInfo.tag}&gt;</b>` : '未选择元素';
+      const visual = visualDirty ? '可视化修改未导出' : '可视化修改已同步';
+      const sourceDirty = dirtySources.size ? ` · ${dirtySources.size} 个源码文件未保存` : '';
+      editorStatus.innerHTML = `${selected} · ${visual}${sourceDirty}`;
+    }
+
+    window.addEventListener('message', (event) => {
+      if (event.source !== preview.contentWindow) return;
+      const data = event.data || {};
+      if (data.source !== 'toolbox-html-editor') return;
+      if (data.type === 'selected') {
+        selectedInfo = data;
+        textInput.value = selectedInfo.isText ? selectedInfo.text || '' : '';
+        updateToolbar();
+        setEditorStatus();
+      }
+      if (data.type === 'changed') {
+        visualDirty = true;
+        setEditorStatus();
+      }
+    });
+
+    function sendCommand(command, value) {
+      if (!preview.contentWindow) return;
+      preview.contentWindow.postMessage({target: 'toolbox-html-editor', type: 'command', command, value}, window.location.origin);
+    }
+
+    function requestSerializedHtml() {
+      return new Promise((resolve, reject) => {
+        if (!preview.contentWindow) { reject(new Error('预览未加载')); return; }
+        const requestId = `${Date.now()}-${Math.random()}`;
+        let timer = null;
+        const cleanup = () => {
+          if (timer) { clearTimeout(timer); timer = null; }
+          window.removeEventListener('message', listener);
+        };
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('读取编辑内容超时'));
+        }, 2000);
+        const listener = (event) => {
+          if (event.source !== preview.contentWindow || event.data?.source !== 'toolbox-html-editor') return;
+          if (event.data.type === 'serialized' && event.data.requestId === requestId) {
+            cleanup();
+            resolve(event.data.html);
+          }
+        };
+        window.addEventListener('message', listener);
+        preview.contentWindow.postMessage({target: 'toolbox-html-editor', type: 'serialize', requestId}, window.location.origin);
+      });
+    }
+
+    function basename(path) { return path.split('/').pop() || 'file'; }
+    function fileFor(path, content, type) { return new File([content], basename(path), {type}); }
+    function setSourceFile(path, file) {
+      const index = sourceFiles.findIndex((item) => item.path === path);
+      if (index >= 0) sourceFiles[index] = {...sourceFiles[index], file, name: file.name};
+      else sourceFiles.push({path, file, name: file.name});
+    }
+
+    async function syncVisualToLocal() {
+      if (!jobId || !visualDirty) return;
+      const html = await requestSerializedHtml();
+      setSourceFile(entryPath, fileFor(entryPath, html, 'text/html'));
+      visualDirty = false;
+      setEditorStatus();
+    }
+
+    async function patchFile(path, file) {
+      const form = new FormData();
+      form.append('path', path);
+      form.append('file', file, file.name);
+      const response = await fetch(`/api/html/preview/${jobId}`, {method: 'PATCH', body: form});
+      const data = await readJSON(response, '保存文件失败');
+      if (!response.ok) throw new Error(data.detail || '保存文件失败');
+    }
+
+    function materializeSourceEdits() {
+      if (activeSourcePath && dirtySources.has(activeSourcePath)) {
+        sourceContents.set(activeSourcePath, sourceEditor.value);
+      }
+      dirtySources.forEach((path) => {
+        const content = sourceContents.get(path) || '';
+        const type = path.toLowerCase().endsWith('.css') ? 'text/css' : 'text/javascript';
+        setSourceFile(path, fileFor(path, content, type));
+      });
+    }
+
+    async function saveSource() {
+      if (!jobId || !activeSourcePath || busy) return;
+      busy = true;
+      saveSourceButton.disabled = true;
+      errorBox.hidden = true;
+      try {
+        await syncVisualToLocal();
+        sourceContents.set(activeSourcePath, sourceEditor.value);
+        const type = activeSourcePath.toLowerCase().endsWith('.css') ? 'text/css' : 'text/javascript';
+        const file = fileFor(activeSourcePath, sourceEditor.value, type);
+        await patchFile(activeSourcePath, file);
+        setSourceFile(activeSourcePath, file);
+        dirtySources.delete(activeSourcePath);
+        reloadPreview();
+        renderState();
+      } catch (error) {
+        showError(error.message || '保存源码失败');
+      } finally {
+        busy = false;
+        saveSourceButton.disabled = false;
+        setEditorStatus();
+      }
+    }
+
+    async function saveAllEdits() {
+      if (!jobId || busy) return;
+      busy = true;
+      errorBox.hidden = true;
+      try {
+        await syncVisualToLocal();
+        await patchFile(entryPath, sourceFiles.find((item) => item.path === entryPath).file);
+        for (const path of dirtySources) {
+          const content = path === activeSourcePath ? sourceEditor.value : sourceContents.get(path) || '';
+          const type = path.toLowerCase().endsWith('.css') ? 'text/css' : 'text/javascript';
+          const file = fileFor(path, content, type);
+          await patchFile(path, file);
+          setSourceFile(path, file);
+        }
+        dirtySources = new Set();
+        reloadPreview();
+      } catch (error) {
+        showError(error.message || '保存编辑失败');
+      } finally {
+        busy = false;
+        setEditorStatus();
+        renderState();
+      }
+    }
+
+    function relativeToEntry(target) {
+      const from = entryPath.split('/').slice(0, -1);
+      const to = target.split('/');
+      let common = 0;
+      while (common < from.length && from[common] === to[common]) common++;
+      return [...Array(from.length - common).fill('..'), ...to.slice(common)].join('/') || basename(target);
+    }
+
+    async function replaceImage() {
+      if (!selectedInfo?.isImage || !imageInput.files?.length) return;
+      const selected = imageInput.files[0];
+      const extension = (selected.name.match(/\.[a-z0-9]+$/i) || ['.png'])[0].toLowerCase();
+      const target = [...entryPath.split('/').slice(0, -1), 'toolbox-assets', `${Date.now()}-${++imageSequence}${extension}`].filter(Boolean).join('/');
+      try {
+        await patchFile(target, selected);
+        setSourceFile(target, selected);
+        sendCommand('replaceImage', relativeToEntry(target));
+        visualDirty = true;
+        renderState();
+        setEditorStatus();
+      } catch (error) {
+        showError(error.message || '替换图片失败');
+      } finally {
+        imageInput.value = '';
+      }
+    }
+
+    function renderWarnings(items) {
+      warnings.innerHTML = '';
+      items.forEach((text) => {
+        const item = document.createElement('div');
+        item.className = 'alert warn';
+        item.textContent = text;
+        warnings.appendChild(item);
+      });
+    }
+
+    async function convert() {
+      if (busy || !jobId) return;
+      busy = true;
+      errorBox.hidden = true;
+      result.hidden = true;
+      button.disabled = true;
+      button.textContent = '本地渲染中…';
+      try {
+        await syncVisualToLocal();
+        materializeSourceEdits();
+        const form = new FormData();
+        appendFiles(form);
+        form.append('format', outputFormat);
+        const response = await fetch('/api/html/convert', {method: 'POST', body: form});
+        const data = await readJSON(response, '转换失败');
+        if (!response.ok) throw new Error(data.detail || `转换失败（${response.status}）`);
+        const fileResponse = await fetch(data.download_url);
+        if (!fileResponse.ok) throw new Error('文件下载失败');
+        if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+        downloadUrl = URL.createObjectURL(await fileResponse.blob());
+        const link = $('#html-download');
+        link.href = downloadUrl;
+        link.download = data.filename;
+        link.textContent = `下载 ${data.filename}（${data.page_count} 页）`;
+        result.hidden = false;
+        renderWarnings(data.warnings || []);
+      } catch (error) {
+        showError(error.message || '网络错误，请重试');
+      } finally {
+        busy = false;
+        button.textContent = '导出当前编辑';
+        renderState();
+      }
+    }
+
+    preview.addEventListener('load', () => {
+      previewLoading.hidden = true;
+      setEditorStatus();
+    });
+    boldButton.addEventListener('click', () => sendCommand('bold'));
+    italicButton.addEventListener('click', () => sendCommand('italic'));
+    alignButtons.forEach((item) => item.addEventListener('click', () => sendCommand(item.dataset.align)));
+    textInput.addEventListener('input', () => sendCommand('setText', textInput.value));
+    fontSize.addEventListener('change', () => sendCommand('fontSize', fontSize.value));
+    color.addEventListener('input', () => sendCommand('color', color.value));
+    hideButton.addEventListener('click', () => sendCommand('hide'));
+    deleteButton.addEventListener('click', () => { sendCommand('delete'); selectedInfo = null; updateToolbar(); });
+    replaceImageButton.addEventListener('click', () => imageInput.click());
+    imageInput.addEventListener('change', replaceImage);
+    sourceEditor.addEventListener('input', () => {
+      if (!activeSourcePath) return;
+      sourceContents.set(activeSourcePath, sourceEditor.value);
+      dirtySources.add(activeSourcePath);
+      setEditorStatus();
+    });
+    saveSourceButton.addEventListener('click', saveSource);
+    $('#save-all-edits').addEventListener('click', saveAllEdits);
+    $('#html-formats').addEventListener('click', (event) => {
+      const item = event.target.closest('.fmt');
+      if (!item) return;
+      outputFormat = item.dataset.format;
+      document.querySelectorAll('#html-formats .fmt').forEach((fmt) => fmt.classList.toggle('active', fmt === item));
+    });
+    dropzone.addEventListener('click', () => $('#html-file').click());
+    $('#select-html-files').addEventListener('click', () => $('#html-file').click());
+    $('#select-html-folder').addEventListener('click', () => $('#html-folder').click());
+    $('#clear-html-files').addEventListener('click', () => setFiles([]));
+    $('#html-file').addEventListener('change', (event) => setFiles(event.target.files));
+    $('#html-folder').addEventListener('change', (event) => setFiles(event.target.files));
+    ['dragover', 'dragleave', 'drop'].forEach((type) => {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.toggle('over', type === 'dragover');
+        if (type === 'drop') setFiles(event.dataTransfer?.files);
+      });
+    });
+    button.addEventListener('click', convert);
+    renderState();
+  })();
+  </script>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = (selector) => document.querySelector(selector);
+    const input = $('#markdown-input');
+    const preview = $('#markdown-preview');
+    const imageList = $('#image-list');
+    const warningList = $('#warning-list');
+    const contentStats = $('#content-stats');
+    const htmlButton = $('#download-html');
+    const pdfButton = $('#download-pdf');
+    const images = [];
+    let previewSequence = 0;
+    let previewTimer = 0;
+    let busy = false;
+
+    const SAMPLE = `# 产品发布说明
+
+## 更新内容
+
+- 支持 **Markdown 转 HTML**
+- 支持 *中文 PDF* 导出
+- 本地图片自动内嵌
+
+| 项目 | 状态 |
+| --- | --- |
+| 表格 | 支持 |
+| 代码 | 支持 |
+
+\`\`\`javascript
+console.log('你好，ToolBox');
+\`\`\`
+
+> 提示：把图片拖到左侧即可自动插入引用。
+
+![示例图片](screenshot.png)
+`;
+
+    const PREVIEW_CSS = `body{max-width:860px;margin:0 auto;padding:34px 22px;color:#1d1d1f;
+      font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+      line-height:1.68;background:#fff}h1,h2,h3{line-height:1.25;margin:1.5em 0 .6em}
+      h1{font-size:1.9em;border-bottom:1px solid #e5e5ea;padding-bottom:.3em}
+      pre{background:#f6f7f9;border:1px solid #e4e4e7;border-radius:10px;padding:12px;overflow:auto;
+      white-space:pre-wrap;word-break:break-word;font:12.5px/1.6 "SF Mono",Menlo,Consolas,monospace}
+      code{background:#f2f2f5;border-radius:4px;padding:.14em .32em;font-family:"SF Mono",Menlo,Consolas,monospace}
+      pre code{background:transparent;padding:0}blockquote{margin:1em 0;padding:.1em 1em;color:#555;
+      border-left:4px solid #d8d8de;background:#fafafa}table{width:100%;border-collapse:collapse;margin:1em 0}
+      th,td{border:1px solid #e4e4e7;padding:7px 10px;text-align:left}th{background:#f7f7f9}
+      img{max-width:100%;height:auto;border-radius:9px}.image-warning{display:block;margin:.7em 0;
+      padding:8px 10px;color:#8a5a00;background:#fff5e3;border:1px solid #f0d9ad;border-radius:9px;font-size:.92em}`;
+
+    const safeName = (file) => {
+      const name = file.name.replace(/[\\/:*?"<>|]/g, '-');
+      const stem = name.replace(/\.[^.]+$/, "") || `image-${images.length + 1}`;
+      const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")) : ".png";
+      let unique = `${stem}${extension}`;
+      let counter = 2;
+      while (images.some((item) => item.name.toLowerCase() === unique.toLowerCase())) {
+        unique = `${stem}-${counter}${extension}`;
+        counter++;
+      }
+      return unique;
+    };
+
+    const renderImages = () => {
+      imageList.textContent = '';
+      images.forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'image-item';
+        const thumb = document.createElement('img');
+        thumb.src = item.url;
+        thumb.alt = '';
+        const info = document.createElement('div');
+        const name = document.createElement('strong');
+        name.textContent = item.name;
+        name.title = item.name;
+        const size = document.createElement('small');
+        size.textContent = fmtSize(item.file.size);
+        info.append(name, size);
+        const insert = document.createElement('button');
+        insert.className = 'mini';
+        insert.type = 'button';
+        insert.textContent = '插入';
+        insert.addEventListener('click', () => {
+          const reference = `![${item.name.replace(/\.[^.]+$/, '')}](${item.name})`;
+          const at = input.selectionStart ?? input.value.length;
+          input.value = input.value.slice(0, at) + reference + input.value.slice(input.selectionEnd ?? at);
+          input.dispatchEvent(new Event('input'));
+        });
+        const remove = document.createElement('button');
+        remove.className = 'del';
+        remove.type = 'button';
+        remove.textContent = '✕';
+        remove.setAttribute('aria-label', `移除 ${item.name}`);
+        remove.addEventListener('click', () => {
+          URL.revokeObjectURL(item.url);
+          images.splice(index, 1);
+          renderImages();
+          renderPreview();
+        });
+        row.append(thumb, info, insert, remove);
+        imageList.appendChild(row);
+      });
+    };
+
+    const addImageFiles = (files) => {
+      let added = 0;
+      for (const file of files) {
+        if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
+          warning('仅支持 PNG / JPG / WebP / GIF 图片');
+          continue;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          warning(`图片 ${file.name} 超过 10MB`);
+          continue;
+        }
+        if (images.length >= 20) {
+          warning('图片数量不能超过 20 张');
+          break;
+        }
+        const original = file.name;
+        const name = safeName(file);
+        const renamed = new File([file], name, { type: file.type });
+        images.push({ file: renamed, name, url: URL.createObjectURL(file), original });
+        const at = input.selectionStart ?? input.value.length;
+        const reference = `![${name.replace(/\.[^.]+$/, '')}](${name})`;
+        input.value = `${input.value.slice(0, at)}${reference}${input.value.slice(input.selectionEnd ?? at)}`;
+        added++;
+      }
+      renderImages();
+      if (added) renderPreview();
+      return added;
+    };
+
+    const warning = (message) => {
+      const item = document.createElement('div');
+      item.className = 'alert err';
+      item.textContent = message;
+      warningList.appendChild(item);
+    };
+
+    const updateStats = () => {
+      const text = input.value;
+      const lines = text ? text.split(/\r\n|\r|\n/).length : 0;
+      const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+      contentStats.innerHTML = `<span>字符 <b>${text.length.toLocaleString()}</b></span><span>行数 <b>${lines.toLocaleString()}</b></span><span>词数 <b>${words.toLocaleString()}</b></span><span>图片 <b>${images.length}</b></span>`;
+    };
+
+    const buildForm = () => {
+      const form = new FormData();
+      form.append('content', input.value);
+      images.forEach((item) => form.append('images', item.file, item.name));
+      return form;
+    };
+
+    const renderWarnings = (result) => {
+      warningList.textContent = '';
+      for (const message of result.warnings || []) {
+        const item = document.createElement('div');
+        item.className = 'alert ok';
+        item.textContent = message;
+        warningList.appendChild(item);
+      }
+    };
+
+    async function renderPreview() {
+      updateStats();
+      const sequence = ++previewSequence;
+      preview.classList.add('preview-loading');
+      try {
+        const response = await fetch('/api/markdown/render', { method: 'POST', body: buildForm() });
+        const data = await readJSON(response, '预览失败');
+        if (!response.ok) throw new Error(data.detail || '预览失败');
+        if (sequence !== previewSequence) return;
+        preview.srcdoc = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>${PREVIEW_CSS}</style></head><body>${data.html}</body></html>`;
+        renderWarnings(data);
+      } catch (error) {
+        if (sequence === previewSequence) {
+          warningList.textContent = '';
+          warning(error.message || '预览失败');
+        }
+      } finally {
+        if (sequence === previewSequence) preview.classList.remove('preview-loading');
+      }
+    }
+
+    async function download(format) {
+      if (busy) return;
+      if (!input.value.trim()) {
+        warningList.textContent = '';
+        warning('请先输入 Markdown 内容');
+        return;
+      }
+      busy = true;
+      htmlButton.disabled = pdfButton.disabled = true;
+      const button = format === 'html' ? htmlButton : pdfButton;
+      const previous = button.textContent;
+      button.textContent = '导出中…';
+      try {
+        const form = buildForm();
+        form.append('format', format);
+        const response = await fetch('/api/markdown/convert', { method: 'POST', body: form });
+        const data = await readJSON(response, '导出失败');
+        if (!response.ok) throw new Error(data.detail || '导出失败');
+        const fileResponse = await fetch(data.download_url);
+        if (!fileResponse.ok) throw new Error('文件下载失败');
+        const blob = await fileResponse.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = data.filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        renderWarnings(data);
+        toast('导出成功');
+      } catch (error) {
+        warningList.textContent = '';
+        warning(error.message || '导出失败');
+      } finally {
+        busy = false;
+        htmlButton.disabled = pdfButton.disabled = false;
+        htmlButton.textContent = '下载 HTML';
+        button.textContent = previous;
+      }
+    }
+
+    const loadMarkdownFile = (file) => {
+      if (!file || !/\.(md|markdown|txt)$/i.test(file.name)) {
+        warningList.textContent = '';
+        warning('请选择 .md / .markdown / .txt 文件');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        input.value = String(reader.result || '');
+        input.dispatchEvent(new Event('input'));
+      };
+      reader.readAsText(file, 'utf-8');
+    };
+
+    input.addEventListener('input', () => {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(renderPreview, 400);
+    });
+    input.addEventListener('paste', (event) => {
+      const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith('image/'));
+      if (!files.length) return;
+      event.preventDefault();
+      addImageFiles(files);
+    });
+    $('#markdown-file').addEventListener('change', (event) => {
+      loadMarkdownFile(event.target.files[0]);
+      event.target.value = '';
+    });
+    $('#image-file').addEventListener('change', (event) => {
+      addImageFiles(Array.from(event.target.files));
+      event.target.value = '';
+    });
+    $('#markdown-drop').addEventListener('click', () => $('#markdown-file').click());
+    $('#add-images').addEventListener('click', () => $('#image-file').click());
+    const dropzone = $('#markdown-drop');
+    ['dragover', 'dragleave', 'drop'].forEach((type) => {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.toggle('over', type === 'dragover');
+        if (type !== 'drop') return;
+        const files = Array.from(event.dataTransfer?.files || []);
+        const markdown = files.find((file) => /\.(md|markdown|txt)$/i.test(file.name));
+        const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+        if (markdown) loadMarkdownFile(markdown);
+        if (imageFiles.length) addImageFiles(imageFiles);
+      });
+    });
+    $('#sample-markdown').addEventListener('click', () => {
+      input.value = SAMPLE;
+      input.dispatchEvent(new Event('input'));
+    });
+    $('#clear-markdown').addEventListener('click', () => {
+      input.value = '';
+      images.forEach((item) => URL.revokeObjectURL(item.url));
+      images.length = 0;
+      renderImages();
+      preview.srcdoc = '';
+      warningList.textContent = '';
+      updateStats();
+    });
+    htmlButton.addEventListener('click', () => download('html'));
+    pdfButton.addEventListener('click', () => download('pdf'));
+
+    renderNav('document');
+    input.value = SAMPLE;
+    renderPreview();
+  })();
+  
+  </script>
+</body>
+</html>

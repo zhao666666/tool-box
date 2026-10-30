@@ -18,7 +18,8 @@ def render_txt(doc: DocumentResult) -> str:
 
 
 def _md_escape(text: str) -> str:
-    return text.replace("|", "\\|")
+    """转义单元格分隔符；换行转 <br>，否则会把表格行拆散。"""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>").replace("|", "\\|")
 
 
 def _md_table(rows: list[list[str]]) -> str:
