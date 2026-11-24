@@ -11,7 +11,7 @@ def test_devtools_single_tool_workspace():
     assert response.status_code == 200
     html = response.text
 
-    tools = ["timestamp", "crypto", "diff", "regex", "uuid", "jwt"]
+    tools = ["timestamp", "crypto", "diff", "regex", "uuid", "random", "jwt"]
     assert html.count('role="tablist"') == 1
     assert html.count('<button class="tool-tab') == len(tools)
     assert html.count('class="card tool-panel"') == len(tools)
@@ -32,6 +32,7 @@ def test_devtools_single_tool_workspace():
         "diff-left", "diff-right", "diff-output", "diff-stats",
         "regex-pattern", "regex-flags", "regex-input", "regex-output",
         "uuid-count", "uuid-uppercase", "uuid-no-dashes", "uuid-numbered", "uuid-output",
+        "random-length", "random-count", "random-lower", "random-upper", "random-digit", "random-special", "random-ambiguous", "random-output",
         "jwt-input", "jwt-output", "jwt-time",
     }
     for control_id in required_ids:

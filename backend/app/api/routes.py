@@ -79,6 +79,9 @@ _PREVIEW_HEADERS = {
     ),
 }
 _PREVIEW_PATCH_SUFFIXES = {".html", ".htm", ".css", ".js", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+# 替换图片功能写入的新资源；仅这些扩展名允许在 toolbox-assets/ 目录下新建
+_ASSET_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+_ASSET_DIR_NAME = "toolbox-assets"
 
 
 def _read_html_uploads(files: list[UploadFile], paths: list[str]) -> list[tuple[str, bytes]]:
@@ -264,18 +267,23 @@ def update_html_preview_file(
     file: UploadFile = File(...),
 ) -> dict:
     target = _preview_file(job_id, path)
+    root = (DATA_DIR / job_id / "source").resolve()
+    rel = target.relative_to(root)
     if target.suffix.lower() not in _PREVIEW_PATCH_SUFFIXES:
         raise HTTPException(400, "预览会话仅支持更新 HTML / CSS / JS / 图片文件")
-    # 只允许覆写已存在文件，杜绝借 PATCH 创建任意新文件
-    if not target.is_file():
+    # 已有文件只允许覆写；新建仅限入口旁 toolbox-assets/ 下的图片（替换图片功能）
+    new_asset = (len(rel.parts) >= 2 and rel.parts[-2] == _ASSET_DIR_NAME
+                 and target.suffix.lower() in _ASSET_IMAGE_SUFFIXES)
+    if not target.is_file() and not new_asset:
         raise HTTPException(404, "预览文件不存在")
-    root = (DATA_DIR / job_id / "source").resolve()
     data = file.file.read(MAX_FILE_SIZE + 1)
     if len(data) > MAX_FILE_SIZE:
         raise HTTPException(400, f"文件 {path} 超过 {MAX_FILE_SIZE // 1048576}MB 限制")
     files = [item for item in root.rglob("*") if item.is_file() and item != target]
     if len(files) + 1 > MAX_FILES or sum(item.stat().st_size for item in files) + len(data) > MAX_TOTAL_SIZE:
         raise HTTPException(400, f"更新后超出 {MAX_FILES} 个文件或 {MAX_TOTAL_SIZE // 1048576}MB 总大小限制")
+    if new_asset:
+        target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return {"ok": True, "path": target.relative_to(root).as_posix()}
 

@@ -8,8 +8,34 @@
   <script src="/static/shared.js"></script>
   <script src="/static/wallpaper.js" defer></script>
   <style>
-    .dev-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 4px; }
-    .workspace { display: flex; flex-direction: column; }
+    /* 桌面视口统一容器全高链，页脚沉底 */
+    #app.wrap {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    #app.wrap > footer:last-child {
+      margin-top: auto;
+      padding-top: 12px;
+      flex-shrink: 0;
+    }
+
+    .dev-shell {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+      flex: 1 1 auto;
+      min-height: 0;
+      margin-top: 4px;
+    }
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
     .tool-sidebar {
       align-self: start; position: sticky; top: 20px; padding: 9px; border: 1px solid var(--glass-border);
       border-radius: 20px; background: var(--glass-bg); box-shadow: var(--shadow);
@@ -31,17 +57,278 @@
     .tool-tab:hover { background: rgba(120,120,128,.10); color: var(--ink); }
     .tool-tab.on { background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(79,110,247,.22); }
     .tool-tab.on .num { background: rgba(255,255,255,.22); color: #fff; }
+
     .tool-panel { margin-bottom: 0; }
-    .tool-panel[hidden] { display: none !important; }
-    .panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-items: start; }
+    [hidden], .tool-panel[hidden] { display: none !important; }
+    .tool-panel h2, .panel-subtitle { flex-shrink: 0; }
+    .panel-subtitle { margin: 0 0 12px; color: var(--ink-3); font-size: 13px; }
+    .tool-panel h2 { margin-bottom: 5px; }
+
+    /* 默认栅格基准 */
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 20px;
+      align-items: stretch;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
     .panel-grid > .segmented, .panel-grid > div > .segmented { align-self: start; }
     .panel-grid.narrow { grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); }
     .panel-grid.one { grid-template-columns: minmax(0, 1fr); }
     .span-2 { grid-column: 1 / -1; }
-    .panel-subtitle { margin: 0 0 12px; color: var(--ink-3); font-size: 13px; }
     .panel-grid .field:first-child { margin-top: 0; }
     .panel-grid > div > .field:first-child { margin-top: 0; }
-    .tool-panel h2 { margin-bottom: 5px; }
+
+    /* 桌面环境（>960px）5 个全高工具拉伸链与双栏行内顶对齐（缺陷A 修复） */
+    @media (min-width: 961px) {
+      #app.wrap:has(#panel-random:not([hidden])),
+      #app.wrap:has(#panel-uuid:not([hidden])),
+      #app.wrap:has(#panel-diff:not([hidden])),
+      #app.wrap:has(#panel-regex:not([hidden])),
+      #app.wrap:has(#panel-crypto:not([hidden])) {
+        height: 100vh;
+        height: 100dvh;
+      }
+
+      .dev-shell:has(#panel-random:not([hidden])),
+      .dev-shell:has(#panel-uuid:not([hidden])),
+      .dev-shell:has(#panel-diff:not([hidden])),
+      .dev-shell:has(#panel-regex:not([hidden])),
+      .dev-shell:has(#panel-crypto:not([hidden])) {
+        align-items: stretch;
+      }
+
+      #panel-random,
+      #panel-uuid,
+      #panel-diff,
+      #panel-regex,
+      #panel-crypto {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      /* 行内顶对齐：清空第二列顶部首元素的 16px 泄漏边距 */
+      .panel-grid > .field:nth-child(2) { margin-top: 0; }
+      .panel-grid.narrow > .field:nth-child(2) { margin-top: 0; }
+      #panel-diff .panel-grid > .field { margin-top: 0; }
+      #panel-regex .panel-grid > .field { margin-top: 0; }
+      #panel-jwt .panel-grid > .field { margin-top: 0; }
+    }
+
+    /* 1. 时间戳面板（保持现状组）：内容自适应，左右 label 行高度统一 28px（缺陷B 修复） */
+    #panel-timestamp {
+      flex: 0 0 auto;
+    }
+    #panel-timestamp .panel-grid {
+      align-items: start;
+      align-content: start;
+    }
+    #panel-timestamp .field > label {
+      min-height: 28px;
+      display: flex;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    /* 2. 编码加解密（全高组）：输入输出区纵向自适应填满 */
+    #panel-crypto .panel-grid.one {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      gap: 12px;
+    }
+    #panel-crypto .panel-grid.one > .panel-grid:first-child { flex: 0 0 auto; }
+    #panel-crypto #password-field { flex: 0 0 auto; margin-top: 0; }
+    #panel-crypto #password-field[hidden] { display: none !important; }
+    #panel-crypto .panel-grid.one > .panel-grid:has(#crypto-input) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
+      gap: 14px 20px;
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: stretch;
+    }
+    #panel-crypto .panel-grid.one > .panel-grid:has(#crypto-input) .field {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      margin-top: 0;
+    }
+    #panel-crypto .panel-grid.one > .panel-grid:has(#crypto-input) .field label { flex-shrink: 0; }
+    #panel-crypto #crypto-input {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 138px;
+      resize: vertical;
+    }
+    #panel-crypto #crypto-output {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 138px;
+      resize: none;
+    }
+    #panel-crypto .action-row, #panel-crypto .status { flex-shrink: 0; margin-top: 0; }
+
+    /* 3. Diff 面板（全高组）：输出区 max-height: none 自适应填满 */
+    #panel-diff .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto auto minmax(0, 1fr);
+      gap: 14px 20px;
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: stretch;
+    }
+    #panel-diff:has(#diff-stats:not([hidden])) .panel-grid {
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+    }
+    #panel-diff:has(.alert:not(:empty)) .panel-grid {
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+    }
+    #panel-diff:has(#diff-stats:not([hidden])):has(.alert:not(:empty)) .panel-grid {
+      grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    }
+    #panel-diff .panel-grid > .field { margin-top: 0; }
+    #panel-diff .action-row { margin-top: 0; }
+    #panel-diff .alert { grid-column: 1 / -1; margin-top: 0; }
+    #panel-diff .diff-output {
+      grid-column: 1 / -1;
+      margin-top: 0;
+      max-height: none;
+      min-height: 140px;
+      height: 100%;
+      overflow: auto;
+    }
+
+    /* 4. 正则面板（全高组）：输出结果 flex 拉伸 */
+    #panel-regex .panel-grid {
+      display: grid;
+      grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 14px 20px;
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: stretch;
+    }
+    #panel-regex:has(#regex-error:not(:empty)) .panel-grid {
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+    #panel-regex .panel-grid > div:first-child .field:first-child { margin-top: 0; }
+    #panel-regex .panel-grid > .field {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      margin-top: 0;
+    }
+    #panel-regex .panel-grid > .field label { flex-shrink: 0; }
+    #panel-regex #regex-input {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 138px;
+      resize: vertical;
+    }
+    #panel-regex .readonly.field.span-2 {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      margin-top: 0;
+    }
+    #panel-regex .readonly.field.span-2 label { flex-shrink: 0; }
+    #panel-regex .regex-preview {
+      flex: 1 1 auto;
+      height: 100%;
+      max-height: none;
+      min-height: 125px;
+      overflow: auto;
+      margin-top: 6px;
+    }
+
+    /* 5 & 6. UUID 与 随机字符串面板（全高组）：结果 textarea 纵向填满剩余高度 */
+    #panel-uuid .panel-grid, #panel-random .panel-grid {
+      display: grid;
+      grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 14px 20px;
+      align-items: stretch;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    #panel-uuid .panel-grid > div:first-child .field:first-child,
+    #panel-random .panel-grid > div:first-child .field:first-child { margin-top: 0; }
+    #panel-uuid .panel-grid > .field.readonly,
+    #panel-random .panel-grid > .field.readonly {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      margin-top: 0;
+    }
+    #panel-uuid .panel-grid > .field.readonly label,
+    #panel-random .panel-grid > .field.readonly label { flex-shrink: 0; }
+    #panel-uuid #uuid-output,
+    #panel-random #random-output {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 138px;
+      resize: none;
+    }
+
+    /* 7. JWT 面板（保持现状组）：等宽双栏 + 输入输出对称 + 330px 封顶保留 + 内容自适应 */
+    #panel-jwt {
+      flex: 0 0 auto;
+    }
+    #panel-jwt .panel-grid,
+    #panel-jwt .panel-grid.narrow {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+    }
+    #panel-jwt .panel-grid > .field {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      margin-top: 0;
+    }
+    #panel-jwt .panel-grid > .field label {
+      flex-shrink: 0;
+      margin-bottom: 6px;
+      line-height: 20px;
+    }
+    #panel-jwt #jwt-input {
+      flex: 1 1 auto;
+      min-height: 220px;
+      max-height: min(330px, 42vh);
+      resize: vertical;
+    }
+    #panel-jwt .jwt-json {
+      flex: 1 1 auto;
+      min-height: 220px;
+      max-height: min(330px, 42vh);
+      overflow: auto;
+      margin-top: 0;
+    }
+    #panel-jwt .action-row {
+      margin-top: 14px;
+      flex-shrink: 0;
+    }
+    #panel-jwt .status,
+    #panel-jwt .stats {
+      flex-shrink: 0;
+    }
+    #panel-jwt #jwt-time {
+      margin-top: 10px;
+      margin-bottom: 0;
+    }
+    #panel-jwt #jwt-error {
+      margin-top: 10px;
+    }
 
     .segmented {
       display: flex; gap: 3px; width: max-content; max-width: 100%; padding: 3px;
@@ -111,10 +398,13 @@
     .diff-line.add { background: #ecfaef; color: #18733b; }
     .diff-line.del { background: #fff0f0; color: #b42323; }
     .diff-empty { color: var(--ink-3); background: #fafafa; }
+
+    /* 封顶选择器已分离：jwt-json 保留 330px 封顶，regex-preview 已解除封顶 */
     .regex-preview, .jwt-json {
-      min-height: 125px; max-height: min(330px, 42vh); overflow: auto; margin-top: 10px; padding: 12px 14px;
+      min-height: 125px; overflow: auto; margin-top: 10px; padding: 12px 14px;
       border: 1px solid var(--line); border-radius: 14px; background: #fff; white-space: pre-wrap; word-break: break-word;
     }
+    .jwt-json { max-height: min(330px, 42vh); }
     .regex-preview code { background: transparent; padding: 0; }
     .regex-preview mark { background: #fff0b3; color: #6b4d00; padding: 1px 0; border-radius: 3px; box-shadow: 0 0 0 1px rgba(180,125,0,.22); }
     .jwt-json { font: 12px/1.6 "SF Mono", Menlo, Consolas, monospace; }
@@ -133,7 +423,22 @@
       .tool-tabs::-webkit-scrollbar { display: none; }
       .tool-tab { width: max-content; min-width: 126px; grid-template-columns: auto auto; }
       .tool-panel, .panel-grid, .panel-grid.narrow, .panel-grid.one { grid-template-columns: minmax(0, 1fr); }
+      #panel-jwt .panel-grid { grid-template-columns: minmax(0, 1fr); }
       .span-2 { grid-column: auto; }
+    }
+    @media (max-width: 760px) {
+      #app.wrap { min-height: auto; display: block; }
+      .dev-shell { display: grid; align-items: start; flex: none; }
+      .workspace { display: block; }
+      .tool-panel { display: block; }
+      .tool-panel[hidden] { display: none !important; }
+      .panel-grid, .panel-grid.narrow, .panel-grid.one { display: grid; align-items: start; }
+      .panel-grid > .field, .panel-grid > .field.readonly { display: block; height: auto; }
+      .panel-grid > div { height: auto; }
+      .field textarea { height: auto; resize: vertical; }
+      #panel-diff .diff-output { max-height: min(430px, 46vh); height: auto; }
+      #panel-regex .regex-preview, #panel-jwt .jwt-json { max-height: min(330px, 42vh); height: auto; }
+      #panel-crypto #crypto-output, #panel-random #random-output, #panel-uuid #uuid-output { resize: vertical; }
     }
     @media (max-width: 640px) {
       .wrap { padding-inline: 16px; }
@@ -165,7 +470,8 @@
           <button class="tool-tab" id="tool-diff" type="button" role="tab" data-tool="diff" aria-controls="panel-diff" aria-selected="false" tabindex="-1"><span class="num">3</span><span class="name">文本 Diff</span></button>
           <button class="tool-tab" id="tool-regex" type="button" role="tab" data-tool="regex" aria-controls="panel-regex" aria-selected="false" tabindex="-1"><span class="num">4</span><span class="name">正则测试</span></button>
           <button class="tool-tab" id="tool-uuid" type="button" role="tab" data-tool="uuid" aria-controls="panel-uuid" aria-selected="false" tabindex="-1"><span class="num">5</span><span class="name">UUID</span></button>
-          <button class="tool-tab" id="tool-jwt" type="button" role="tab" data-tool="jwt" aria-controls="panel-jwt" aria-selected="false" tabindex="-1"><span class="num">6</span><span class="name">JWT</span></button>
+          <button class="tool-tab" id="tool-random" type="button" role="tab" data-tool="random" aria-controls="panel-random" aria-selected="false" tabindex="-1"><span class="num">6</span><span class="name">随机字符串</span></button>
+          <button class="tool-tab" id="tool-jwt" type="button" role="tab" data-tool="jwt" aria-controls="panel-jwt" aria-selected="false" tabindex="-1"><span class="num">7</span><span class="name">JWT</span></button>
         </div>
       </aside>
 
@@ -339,24 +645,49 @@
           </div>
         </section>
 
+        <section class="card tool-panel" id="panel-random" role="tabpanel" aria-labelledby="tool-random" hidden>
+          <h2 id="random-title">随机字符串生成</h2>
+          <p class="panel-subtitle">在浏览器本地批量生成高强度随机字符串，可自定义长度与字符集。</p>
+          <div class="panel-grid narrow">
+            <div>
+              <div class="field"><label for="random-length">字符串长度</label><input id="random-length" type="number" min="1" max="128" value="16"></div>
+              <div class="field"><label for="random-count">生成数量</label><input id="random-count" type="number" min="1" max="100" value="5"></div>
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="random-lower" checked>小写字母</label>
+                <label><input type="checkbox" id="random-upper" checked>大写字母</label>
+                <label><input type="checkbox" id="random-digit" checked>数字</label>
+                <label><input type="checkbox" id="random-special">特殊字符</label>
+                <label><input type="checkbox" id="random-ambiguous">排除易混淆字符</label>
+              </div>
+              <div class="action-row">
+                <button class="btn btn-primary" id="random-generate" type="button">生成</button>
+                <button class="btn btn-ghost copy-btn" type="button" data-copy="random-output">复制全部</button>
+              </div>
+              <div class="alert err status" id="random-error" role="alert"></div>
+            </div>
+            <div class="field readonly"><label for="random-output">结果</label><textarea id="random-output" readonly spellcheck="false"></textarea></div>
+          </div>
+        </section>
+
         <section class="card tool-panel" id="panel-jwt" role="tabpanel" aria-labelledby="tool-jwt" hidden>
           <h2 id="jwt-title">JWT 解码器</h2>
           <p class="panel-subtitle">只本地解码显示，不校验签名。</p>
-          <div class="panel-grid narrow">
-            <div>
-              <div class="field"><label for="jwt-input">JWT Token</label><textarea id="jwt-input" spellcheck="false" placeholder="粘贴 eyJhbGciOi... 格式的 Token"></textarea></div>
-              <div class="action-row">
-                <button class="btn btn-primary" id="jwt-run" type="button">解码</button>
-                <button class="btn btn-ghost" id="jwt-clear" type="button">清空</button>
-              </div>
-              <div class="alert ok status" id="jwt-warning">只本地解码显示，不校验签名</div>
-              <div class="alert err status" id="jwt-error" role="alert"></div>
+          <div class="panel-grid">
+            <div class="field">
+              <label for="jwt-input">JWT Token</label>
+              <textarea id="jwt-input" spellcheck="false" placeholder="粘贴 eyJhbGciOi... 格式的 Token"></textarea>
             </div>
-            <div>
-              <div class="stats" id="jwt-time" hidden></div>
-              <div class="readonly field"><label>Header / Payload</label><pre class="jwt-json" id="jwt-output">解码结果会显示在这里</pre></div>
+            <div class="field readonly">
+              <label for="jwt-output">Header / Payload</label>
+              <pre class="jwt-json" id="jwt-output">解码结果会显示在这里</pre>
             </div>
           </div>
+          <div class="action-row">
+            <button class="btn btn-primary" id="jwt-run" type="button">解码</button>
+            <button class="btn btn-ghost" id="jwt-clear" type="button">清空</button>
+          </div>
+          <div class="stats" id="jwt-time" hidden></div>
+          <div class="alert err status" id="jwt-error" role="alert"></div>
         </section>
       </main>
     </div>
@@ -396,7 +727,7 @@
     /* ---------- Single-tool workspace ---------- */
     const { setTool, normalizeTool } = initTabs({
       container: '#tool-tabs',
-      order: ['timestamp', 'crypto', 'diff', 'regex', 'uuid', 'jwt'],
+      order: ['timestamp', 'crypto', 'diff', 'regex', 'uuid', 'random', 'jwt'],
       defaultTool: 'timestamp',
     });
 
@@ -863,6 +1194,122 @@
       $(selector).addEventListener('change', generateUuids);
     });
 
+    /* ---------- Random string generator ---------- */
+    const randomOutput = $('#random-output');
+    const randomError = $('#random-error');
+    const RANDOM_CHARSETS = {
+      lower: 'abcdefghijklmnopqrstuvwxyz',
+      upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      digit: '0123456789',
+      special: '!@#$%^&*()-_=+[]{}<>?,.',
+    };
+    const RANDOM_AMBIGUOUS = new Set(['0', 'O', 'o', '1', 'l', 'I', '|']);
+
+    let randomUintBuffer = new Uint32Array(256);
+    let randomUintIndex = 256;
+
+    function getRandomInt(max) {
+      if (max <= 1) return 0;
+      const limit = Math.floor(4294967296 / max) * max;
+      while (true) {
+        if (randomUintIndex >= randomUintBuffer.length) {
+          crypto.getRandomValues(randomUintBuffer);
+          randomUintIndex = 0;
+        }
+        const val = randomUintBuffer[randomUintIndex++];
+        if (val < limit) {
+          return val % max;
+        }
+      }
+    }
+
+    function generateRandomStrings() {
+      const lengthInput = $('#random-length');
+      let length = Number(lengthInput.value);
+      if (!Number.isFinite(length)) length = 16;
+      length = Math.min(128, Math.max(1, Math.trunc(length)));
+      lengthInput.value = String(length);
+
+      const countInput = $('#random-count');
+      let count = Number(countInput.value);
+      if (!Number.isFinite(count)) count = 5;
+      count = Math.min(100, Math.max(1, Math.trunc(count)));
+      countInput.value = String(count);
+
+      const useLower = $('#random-lower').checked;
+      const useUpper = $('#random-upper').checked;
+      const useDigit = $('#random-digit').checked;
+      const useSpecial = $('#random-special').checked;
+      const excludeAmbiguous = $('#random-ambiguous').checked;
+
+      const activeTypes = [];
+      if (useLower) activeTypes.push('lower');
+      if (useUpper) activeTypes.push('upper');
+      if (useDigit) activeTypes.push('digit');
+      if (useSpecial) activeTypes.push('special');
+
+      if (activeTypes.length === 0) {
+        setStatus(randomError, '请至少选择一种字符类型');
+        randomOutput.value = '';
+        return;
+      }
+      setStatus(randomError, '');
+
+      const activeSets = activeTypes.map((type) => {
+        const raw = RANDOM_CHARSETS[type];
+        if (!excludeAmbiguous) return raw;
+        return Array.from(raw).filter((char) => !RANDOM_AMBIGUOUS.has(char)).join('');
+      });
+      const combinedPool = activeSets.join('');
+
+      const results = [];
+      for (let c = 0; c < count; c++) {
+        const chars = [];
+        if (length >= activeSets.length) {
+          for (const set of activeSets) {
+            chars.push(set[getRandomInt(set.length)]);
+          }
+          for (let i = activeSets.length; i < length; i++) {
+            chars.push(combinedPool[getRandomInt(combinedPool.length)]);
+          }
+        } else {
+          const shuffledSets = [...activeSets];
+          for (let i = shuffledSets.length - 1; i > 0; i--) {
+            const j = getRandomInt(i + 1);
+            [shuffledSets[i], shuffledSets[j]] = [shuffledSets[j], shuffledSets[i]];
+          }
+          for (let i = 0; i < length; i++) {
+            const set = shuffledSets[i];
+            chars.push(set[getRandomInt(set.length)]);
+          }
+        }
+
+        // Fisher-Yates shuffle
+        for (let i = chars.length - 1; i > 0; i--) {
+          const j = getRandomInt(i + 1);
+          const temp = chars[i];
+          chars[i] = chars[j];
+          chars[j] = temp;
+        }
+        results.push(chars.join(''));
+      }
+
+      randomOutput.value = results.join('\n');
+    }
+
+    $('#random-generate').addEventListener('click', generateRandomStrings);
+    [
+      '#random-length',
+      '#random-count',
+      '#random-lower',
+      '#random-upper',
+      '#random-digit',
+      '#random-special',
+      '#random-ambiguous',
+    ].forEach((selector) => {
+      $(selector).addEventListener('change', generateRandomStrings);
+    });
+
     /* ---------- JWT decoder ---------- */
     const jwtInput = $('#jwt-input');
     const jwtOutput = $('#jwt-output');
@@ -930,6 +1377,7 @@
     renderNav('devtools');
     updateCryptoUi();
     generateUuids();
+    generateRandomStrings();
     dtInput.value = toLocalInput(new Date());
     updateNow();
     setInterval(updateNow, 1000);

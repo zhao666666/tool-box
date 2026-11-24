@@ -283,9 +283,12 @@ def render_html(files: HtmlFiles, output_format: str, stem: str = "document") ->
 EDITOR_RUNTIME = r"""(() => {
   const MARK = 'data-toolbox-editor-runtime';
   let selected = null;
+  let hiddenSeq = 0;
+  let ghosts = false;
   const style = document.createElement('style');
   style.setAttribute(MARK, '');
-  style.textContent = '[data-toolbox-selected]{outline:2px solid #4f6ef7!important;outline-offset:2px!important}';
+  style.textContent = '[data-toolbox-selected]{outline:2px solid #4f6ef7!important;outline-offset:2px!important}'
+    + '[data-toolbox-ghost]{opacity:.35!important;outline:2px dashed #d97706!important;outline-offset:2px!important}';
   document.head.appendChild(style);
 
   const send = (message) => window.parent.postMessage({source:'toolbox-html-editor', ...message}, '*');
@@ -294,6 +297,33 @@ EDITOR_RUNTIME = r"""(() => {
     isImage: element.tagName.toLowerCase() === 'img',
     isText: !!(element.textContent || "").trim(),
     text: element.textContent,
+    isHidden: element.hasAttribute('data-toolbox-hidden'),
+  });
+  const hiddenItems = () => Array.from(document.querySelectorAll('[data-toolbox-hidden]')).map((node) => ({
+    id: node.getAttribute('data-toolbox-hidden') || '',
+    tag: node.tagName.toLowerCase(),
+    text: (node.textContent || '').trim().slice(0, 30),
+  }));
+  function unhideNode(node) {
+    node.removeAttribute('data-toolbox-hidden');
+    node.removeAttribute('data-toolbox-ghost');
+    node.style.display = node.__toolboxDisplay || '';
+  }
+  function applyGhosts() {
+    document.querySelectorAll('[data-toolbox-hidden]').forEach((node) => {
+      if (ghosts) {
+        node.style.display = node.__toolboxDisplay || '';
+        node.setAttribute('data-toolbox-ghost', '');
+      } else {
+        node.removeAttribute('data-toolbox-ghost');
+        node.style.display = 'none';
+      }
+    });
+  }
+
+  // 上次会话保存的隐藏标记在刷新后延续（见 serialize），续编 id 让列表稳定
+  document.querySelectorAll('[data-toolbox-hidden]').forEach((node) => {
+    hiddenSeq = Math.max(hiddenSeq, Number(node.getAttribute('data-toolbox-hidden')) || 0);
   });
 
   // 原本就是 contenteditable=true 的节点先打标，序列化时据实保留
@@ -306,6 +336,7 @@ EDITOR_RUNTIME = r"""(() => {
     if (selected && selected.hasAttribute('data-toolbox-focus')) {
       if (selected.__toolboxTabIndex === null) selected.removeAttribute('tabindex');
       else selected.setAttribute('tabindex', selected.__toolboxTabIndex);
+      selected.removeAttribute('data-toolbox-focus');
     }
     if (selected) selected.removeAttribute('data-toolbox-selected');
     selected = element;
@@ -330,12 +361,32 @@ EDITOR_RUNTIME = r"""(() => {
     select(element);
   }, true);
 
-  document.addEventListener('input', () => send({type:'changed'}), true);
+  document.addEventListener('input', () => send({type:'changed', hidden: hiddenItems()}), true);
   window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
     const data = event.data || {};
     if (data.target !== 'toolbox-html-editor') return;
     if (data.type === 'command') {
       const command = data.command;
+      // 管理隐藏元素的命令不依赖当前选中（隐藏的元素点不到，恢复必须走这里）
+      if (command === 'toggleGhosts') {
+        ghosts = !!data.value;
+        applyGhosts();
+        send({type:'state', hidden: hiddenItems()});
+        return;
+      }
+      if (command === 'unhideAll') {
+        document.querySelectorAll('[data-toolbox-hidden]').forEach(unhideNode);
+        send({type:'changed', hidden: hiddenItems()});
+        return;
+      }
+      if (command === 'unhide' && data.value) {
+        const id = String(data.value).replace(/[^0-9]/g, '');
+        const node = id && document.querySelector(`[data-toolbox-hidden="${id}"]`);
+        if (node) unhideNode(node);
+        send({type:'changed', hidden: hiddenItems()});
+        return;
+      }
       if (!selected) return;
       selected.focus();
       if (command === 'bold') selected.style.fontWeight = selected.style.fontWeight === 'bold' ? '' : 'bold';
@@ -344,23 +395,41 @@ EDITOR_RUNTIME = r"""(() => {
       if (['left', 'center', 'right'].includes(command)) selected.style.textAlign = command;
       if (command === 'fontSize' && data.value) selected.style.fontSize = `${data.value}px`;
       if (command === 'color' && data.value) selected.style.color = data.value;
-      if (command === 'hide') selected.style.display = selected.style.display === 'none' ? '' : 'none';
+      if (command === 'hide') {
+        if (selected.hasAttribute('data-toolbox-hidden')) unhideNode(selected);
+        else {
+          selected.__toolboxDisplay = selected.style.display;
+          selected.setAttribute('data-toolbox-hidden', String(++hiddenSeq));
+          if (ghosts) selected.setAttribute('data-toolbox-ghost', '');
+          else selected.style.display = 'none';
+        }
+      }
       if (command === 'delete') {
         selected.remove();
         selected = null;
       }
       if (command === 'replaceImage' && data.value) selected.src = data.value;
-      send({type:'changed'});
+      send({type:'changed', hidden: hiddenItems()});
     }
     if (data.type === 'serialize' && data.requestId) {
+      // 克隆会丢掉 JS 属性，先在活 DOM 上还原当前选中元素的 tabindex，克隆结果才是原始值
+      if (selected && selected.hasAttribute('data-toolbox-focus')) {
+        if (selected.__toolboxTabIndex === null) selected.removeAttribute('tabindex');
+        else selected.setAttribute('tabindex', selected.__toolboxTabIndex);
+      }
       const clone = document.documentElement.cloneNode(true);
       clone.querySelectorAll(`[${MARK}]`).forEach((node) => node.remove());
-      const marked = clone.querySelector('[data-toolbox-selected]');
-      if (marked) {
-        marked.removeAttribute('data-toolbox-selected');
-        marked.removeAttribute('data-toolbox-focus');
-        if (marked.getAttribute('tabindex') === '-1') marked.removeAttribute('tabindex');
-      }
+      // 全量清理选中/聚焦标记：切换选中过的元素也会留下这些属性
+      clone.querySelectorAll('[data-toolbox-selected]').forEach((node) => {
+        node.removeAttribute('data-toolbox-selected');
+        node.removeAttribute('data-toolbox-focus');
+      });
+      // 隐藏标记保留（保存/刷新后管理列表延续），但统一为 display:none 并剔除占位标记，
+      // 保证无论占位模式是否开着，导出结果里隐藏元素都是真隐藏
+      clone.querySelectorAll('[data-toolbox-hidden]').forEach((node) => {
+        node.style.display = 'none';
+        node.removeAttribute('data-toolbox-ghost');
+      });
       clone.querySelectorAll('[contenteditable="true"]').forEach((node) => {
         // 据实恢复：原本可编辑的保留标记位并还原，编辑器临时加的直接删除
         if (node.getAttribute('data-toolbox-original-contenteditable') === 'true') {
@@ -375,6 +444,8 @@ EDITOR_RUNTIME = r"""(() => {
       send({type:'serialized', requestId:data.requestId, html:`<!DOCTYPE html>\n${clone.outerHTML}`});
     }
   });
+  // 初始上报隐藏列表（刷新后从保留的标记恢复）
+  send({type:'state', hidden: hiddenItems()});
 })();"""
 
 
