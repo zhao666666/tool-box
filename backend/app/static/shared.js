@@ -7,14 +7,6 @@
   const HOME_STORAGE_KEY = 'toolbox.home';
   const WALLPAPER_DB_NAME = 'toolboxHomeDB';
 
-  const NAV_ITEMS = [
-    { href: '/', key: 'home', label: '首页' },
-    { href: '/document', key: 'document', label: '文档工具' },
-    { href: '/json', key: 'json', label: 'JSON 工具' },
-    { href: '/devtools', key: 'devtools', label: '开发工具' },
-    { href: '/timer', key: 'timer', label: '专注计时器' },
-  ];
-
   /* ---------- Toast 提示（统一 1600ms） ---------- */
   function toast(message, duration = 1600) {
     if (typeof document === 'undefined') return;
@@ -207,7 +199,6 @@
   global.DEFAULT_WALLPAPER_GRADIENT = DEFAULT_WALLPAPER_GRADIENT;
   global.HOME_STORAGE_KEY = HOME_STORAGE_KEY;
   global.WALLPAPER_DB_NAME = WALLPAPER_DB_NAME;
-  global.NAV_ITEMS = NAV_ITEMS;
   global.toast = toast;
   global.escapeHtml = escapeHtml;
   global.fmtSize = fmtSize;

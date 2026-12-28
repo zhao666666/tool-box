@@ -1,5 +1,6 @@
 """本地 HTML 转 PDF / PNG 测试。"""
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -184,3 +185,30 @@ def test_document_page_contains_html_visual_editor_controls():
     assert 'id="html-source-editor"' in html
     assert 'id="editor-replace-image"' in html
     assert 'id="save-all-edits"' in html
+
+
+def test_document_page_save_source_restores_convert_button_state():
+    html = client.get("/document?tool=html").text
+    # saveSource 的 finally 必须在 busy=false 后重新 renderState，否则 #html-convert 永久禁用
+    assert re.search(
+        r"finally\s*\{\s*busy = false;\s*saveSourceButton\.disabled = false;\s*renderState\(\);",
+        html,
+    )
+
+
+def test_editor_runtime_syncs_selected_state_after_hide():
+    from app.core.renderers.html import EDITOR_RUNTIME
+
+    assert "const sendSelected" in EDITOR_RUNTIME
+    assert "if (selected === element) {" in EDITOR_RUNTIME
+    assert "if (command === 'hide') sendSelected();" in EDITOR_RUNTIME
+    # hide / unhide / unhideAll / 重复点击选中元素 都应回传选中状态
+    assert EDITOR_RUNTIME.count("sendSelected();") >= 4
+
+
+def test_document_page_checks_markdown_size_before_request():
+    html = client.get("/document?tool=markdown").text
+    assert "const MAX_MARKDOWN_BYTES = 1024 * 1024;" in html
+    assert "Markdown 内容超过 1MB 限制，请精简后再试" in html
+    # 预览与导出两处入口都要在发请求前拦截
+    assert html.count("if (markdownTooLarge())") >= 2

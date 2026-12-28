@@ -167,6 +167,29 @@
   /* 拖动状态 */
   .tile.dragging { opacity: .4; }
   .tile.drop-target .avatar { outline: 3px solid var(--accent); outline-offset: 3px; }
+  /* 图标叠图标 = 合并成文件夹：目标图标放大 + 虚线框提示 */
+  .tile.merge-target { transform: scale(1.14); transition: transform .15s ease; }
+  .tile.merge-target .avatar { outline: 3px dashed var(--accent); outline-offset: 3px; }
+
+  /* ---------- 过渡动画（iOS 风格，点到为止） ---------- */
+  /* 新磁贴 / 移出与顶回的图标：轻微放大回弹 */
+  @keyframes tilePop { from { transform: scale(.35); opacity: 0; } }
+  .tile.pop-in { animation: tilePop .32s cubic-bezier(.2,.8,.3,1.25); }
+  /* 合并建夹：两个原图标克隆从原位飞向新文件夹位置并消散 */
+  .merge-fly {
+    position: fixed; z-index: 120; pointer-events: none; border-radius: 18px; will-change: transform, opacity;
+    transition: transform .3s cubic-bezier(.3,.75,.35,1), opacity .3s;
+  }
+  .merge-fly .avatar { width: 72px; height: 72px; }
+  /* 文件夹面板：从文件夹图标位置展开 / 收回（transform-origin 由 JS 按图标位置注入） */
+  .modal.folder-panel { transform-origin: var(--fox, 50%) var(--foy, 50%); }
+  .modal.folder-panel.zoom-in { animation: folderZoomIn .3s cubic-bezier(.2,.8,.3,1); }
+  .modal.folder-panel.zoom-out { animation: folderZoomOut .2s ease-in forwards; }
+  @keyframes folderZoomIn { from { transform: scale(.24); opacity: .35; } }
+  @keyframes folderZoomOut { to { transform: scale(.24); opacity: 0; } }
+  /* 其余通用弹窗（添加链接 / 壁纸）：上浮淡入 */
+  @keyframes modalPop { from { transform: translateY(14px) scale(.96); opacity: 0; } }
+  .mask.show .modal:not(.folder-panel) { animation: modalPop .22s cubic-bezier(.2,.8,.3,1); }
   .tile, .tile * { -webkit-user-drag: none; }  /* 禁止原生拖拽（图片默认可拖，会中断 pointer 事件流） */
   .drag-ghost {
     position: fixed; z-index: 100; pointer-events: none; margin: 0;
@@ -237,6 +260,8 @@
     backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   }
   .mask.show { display: flex; }
+  /* 编辑弹窗需盖在文件夹面板上：两者同为 z-index 60 时 DOM 靠后的文件夹面板会挡住保存按钮 */
+  #mask-item { z-index: 64; }
   .modal {
     width: min(420px, 100%); background: #fff; border-radius: 16px; box-shadow: var(--shadow);
     padding: 22px; color: var(--ink); max-height: 82vh; overflow: auto;
@@ -390,7 +415,6 @@
   <div class="board-wrap">
     <div class="board-toolbar">
       <button class="btn btn-primary" id="add-link">添加链接</button>
-      <button class="btn btn-ghost" id="add-folder">新建文件夹</button>
       <button class="btn btn-ghost" id="wp-btn">壁纸</button>
     </div>
     <div class="board" id="board"></div>
@@ -601,12 +625,72 @@
     $('#engine').classList.remove('open');
     if (searchInput.value.trim()) updateSuggestions();
   });
+  // 常见 TLD 白名单：区分 "example.com" 这类真实域名与 "node.js" / "3.14" 这类普通输入
+  // （刻意排除 js / py / md / sh 等常见文件扩展名，避免误判）
+  const URL_TLDS = new Set([
+    'com', 'org', 'net', 'edu', 'gov', 'mil', 'int', 'info', 'biz', 'name', 'pro',
+    'app', 'dev', 'io', 'ai', 'cloud', 'tech', 'online', 'site', 'store', 'shop',
+    'xyz', 'top', 'club', 'vip', 'icu', 'cc', 'tv', 'me', 'co', 'ws', 'fm', 'gg',
+    'to', 'so', 'la', 'li', 'im', 'is', 'it', 'us', 'uk', 'cn', 'hk', 'tw', 'mo',
+    'jp', 'kr', 'sg', 'my', 'th', 'vn', 'ph', 'id', 'in', 'pk', 'au', 'nz', 'ca',
+    'mx', 'br', 'ar', 'cl', 'ru', 'ua', 'de', 'fr', 'es', 'pt', 'nl', 'be', 'ch',
+    'at', 'se', 'no', 'fi', 'dk', 'ie', 'pl', 'cz', 'tr', 'il', 'ae', 'sa', 'za', 'eg'
+  ]);
+  // 本机 / 内网主机通常只提供 HTTP 服务：无协议输入自动补 http://，公网主机补 https://
+  function isLocalHost(host) {
+    const lower = host.toLowerCase();
+    if (lower === 'localhost') return true;
+    if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)) return false;
+    const [a, b] = lower.split('.').map(Number);
+    return a === 127 || a === 10
+      || (a === 100 && b >= 64 && b <= 127)  // 运营商级 NAT 100.64.0.0/10
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168)
+      || (a === 169 && b === 254);
+  }
+  // 返回直达 URL；非明确网址返回空字符串
+  function resolveDirectUrl(input) {
+    if (!input || /\s/.test(input)) return '';  // 带空格的输入一律按搜索词处理
+    if (/^https?:\/\/\S+$/i.test(input)) return input;  // 已有显式协议保持原样
+    // IPv6 本机地址 ::1（支持 [::1]、[::1]:port、::1:port 及 path/query）
+    const v6 = /^(?:\[::1\]|::1)(?::(\d{1,5}))?([/?#]\S*)?$/i.exec(input);
+    if (v6) {
+      if (v6[1] !== undefined && (Number(v6[1]) < 1 || Number(v6[1]) > 65535)) return '';
+      const portPart = v6[1] !== undefined ? `:${Number(v6[1])}` : '';
+      return `http://[::1]${portPart}${v6[2] || ''}`;
+    }
+    const m = /^([^/?#]+)(?:[/?#]\S*)?$/.exec(input);
+    if (!m) return '';
+    const authority = m[1];
+    if (authority.includes('@')) return '';
+    let host = authority;
+    const portMatch = /^(.*):(\d{1,5})$/.exec(authority);
+    if (portMatch) {
+      host = portMatch[1];
+      const port = Number(portMatch[2]);
+      if (port < 1 || port > 65535) return '';
+    } else if (authority.includes(':')) {
+      return '';
+    }
+    const lower = host.toLowerCase();
+    if (lower === 'localhost') return 'http://' + input;
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(lower)) return '';
+    if (lower.startsWith('www.')) return 'https://' + input;
+    // 严格 IPv4：四段 0-255，拒绝前导零
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+      const valid = host.split('.').every((part) => (part === '0' || !part.startsWith('0')) && Number(part) <= 255);
+      if (!valid) return '';
+      return (isLocalHost(host) ? 'http://' : 'https://') + input;
+    }
+    const tld = lower.slice(lower.lastIndexOf('.') + 1);
+    return URL_TLDS.has(tld) ? 'https://' + input : '';
+  }
   function doSearch() {
     const q = $('#search-input').value.trim();
     if (!q) return;
     saveSearchHistory(q);
-    // 纯网址输入直接跳转，否则走搜索引擎
-    const asUrl = /^https?:\/\/\S+$/.test(q) ? q : (/^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(q) ? 'https://' + q : '');
+    // 仅明确像网址的输入直达（本机/内网补 http://，公网补 https://），其余走搜索引擎
+    const asUrl = resolveDirectUrl(q);
     location.href = asUrl || ENGINES[home.engine].url + encodeURIComponent(q);
   }
 
@@ -942,7 +1026,7 @@
     const board = $('#board');
     board.innerHTML = home.items.length
       ? home.items.map((it) => tileHtml(it, false)).join('')
-      : '<div class="board-empty">还没有书签 —— 点击上方「＋ 链接」或「📁 新建文件夹」开始搭建你的导航</div>';
+      : '<div class="board-empty">还没有书签 —— 点击上方「添加链接」开始搭建；两个图标拖叠在一起即可自动组成文件夹</div>';
   }
   async function loadCustomIcons() {
     const ids = [];
@@ -1006,12 +1090,34 @@
   window.addEventListener('scroll', closeCtx, true);
   window.addEventListener('resize', closeCtx);
 
+  // 文件夹自动解散：子项不足 2 个时，独子顶替文件夹原位置，空文件夹直接移除。
+  // 在「移出 / 删除子项 / 编辑改归属」路径调用（文件夹只能由合并产生，至少 2 个子项起步）；
+  // 返回被顶回顶层的子项 id，供调用方做回弹动画。
+  function pruneThinFolders() {
+    const promoted = [];
+    for (let i = home.items.length - 1; i >= 0; i--) {
+      const it = home.items[i];
+      if (it.type !== 'folder') continue;
+      const kids = it.children || [];
+      if (kids.length >= 2) continue;
+      kvDelete(`icon:${it.id}`).catch(() => {});
+      if (customIconUrls.has(it.id)) {
+        URL.revokeObjectURL(customIconUrls.get(it.id));
+        customIconUrls.delete(it.id);
+      }
+      if (kids.length === 1) { promoted.push(kids[0].id); home.items.splice(i, 1, kids[0]); }
+      else home.items.splice(i, 1);
+    }
+    return promoted;
+  }
+
   function deleteItem(hit, rerender) {
     const msg = hit.item.type === 'folder'
       ? `删除文件夹「${hit.item.name}」及其中的 ${(hit.item.children || []).length} 个链接？`
       : `删除「${hit.item.name}」？`;
     if (confirm(msg)) {
       hit.parent.splice(hit.parent.indexOf(hit.item), 1);
+      const promoted = hit.parent !== home.items ? pruneThinFolders() : [];  // 删到不足 2 个子项时自动解散
       const iconIds = [];
       const walkIconIds = (item) => {
         iconIds.push(item.id);
@@ -1025,8 +1131,9 @@
       });
       persist();
       renderBoard();
+      promoted.forEach(popInItem);  // 解散后顶回的图标回弹出现
       if (rerender) rerender();
-      if (hit.item.type === 'folder') $('#mask-folder').classList.remove('show');
+      if (hit.item.type === 'folder') closeFolderModal();
       toast('已删除');
     }
   }
@@ -1047,6 +1154,70 @@
   }
   $('#board').addEventListener('click', (e) => boardClick(e, $('#board'), renderBoard));
 
+  // 图标 + 图标 → 合并为新文件夹（占目标原位置，iOS 式），返回新文件夹；条件不满足返回 null
+  function mergeIntoFolder(draggedHit, targetId) {
+    const target = findItem(targetId);
+    if (!draggedHit || !target || target.item === draggedHit.item) return null;
+    if (draggedHit.item.type !== 'link' || target.item.type !== 'link' || target.parent !== home.items) return null;
+    if (draggedHit.parent !== home.items) return null;
+    // 合并前记录两个图标头像的位置与快照，用于 iOS 式聚拢动画
+    const sources = [draggedHit.item.id, target.item.id].map((id) => {
+      const avatar = document.querySelector(`#board .tile[data-id="${id}"] .avatar`);
+      if (!avatar) return null;
+      const r = avatar.getBoundingClientRect();
+      return r.width ? { rect: r, avatar: avatar.outerHTML } : null;
+    });
+    const at = target.parent.indexOf(target.item);
+    const draggedAtBefore = draggedHit.parent.indexOf(draggedHit.item);
+    const sameParent = draggedHit.parent === target.parent;
+    target.parent.splice(at, 1);   // 目标让位，新文件夹插到它的原位置
+    // 删除目标后重新取被拖项索引，避免目标在前时索引偏移删错项
+    draggedHit.parent.splice(draggedHit.parent.indexOf(draggedHit.item), 1);
+    // 被拖项原本排在目标之前时，删除后目标索引左移一位，插入位置也要相应前移
+    const insertAt = sameParent && draggedAtBefore < at ? at - 1 : at;
+    const folder = { id: uid(), type: 'folder', name: '新建文件夹', children: [target.item, draggedHit.item], iconMode: 'auto' };
+    home.items.splice(Math.max(0, Math.min(insertAt, home.items.length)), 0, folder);
+    persist();
+    renderBoard();
+    const folderTile = document.querySelector(`#board .tile[data-id="${folder.id}"]`);
+    if (folderTile) {
+      if (sources.some(Boolean)) flyTilesInto(sources, folderTile);
+      popInTile(folderTile);   // 新文件夹自身放大回弹
+    }
+    openFolderModal(folder);
+    toast('已合并成文件夹，右键可重命名');
+    return folder;
+  }
+
+  // iOS 式合并动画：两个原图标克隆从原位飞向新文件夹位置并淡出
+  function flyTilesInto(sources, folderTile) {
+    const to = folderTile.getBoundingClientRect();
+    const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
+    for (const src of sources) {
+      if (!src) continue;
+      const ghost = document.createElement('div');
+      ghost.className = 'merge-fly';
+      ghost.style.left = src.rect.left + 'px';
+      ghost.style.top = src.rect.top + 'px';
+      ghost.innerHTML = src.avatar;
+      document.body.appendChild(ghost);
+      requestAnimationFrame(() => {
+        ghost.style.transform =
+          `translate(${cx - (src.rect.left + src.rect.width / 2)}px, ${cy - (src.rect.top + src.rect.height / 2)}px) scale(.3)`;
+        ghost.style.opacity = '0';
+      });
+      setTimeout(() => ghost.remove(), 340);
+    }
+  }
+
+  // 磁贴出现动画（新文件夹 / 移出 / 顶回），动画结束后移除类避免残留
+  function popInTile(tile) {
+    if (!tile || tile.classList.contains('pop-in')) return;
+    tile.classList.add('pop-in');
+    tile.addEventListener('animationend', () => tile.classList.remove('pop-in'), { once: true });
+  }
+  const popInItem = (id) => popInTile(document.querySelector(`#board .tile[data-id="${id}"]`));
+
   /* ---------- 自由拖动（指针事件）：拖动重排 / 拖到文件夹上悬停 500ms 自动展开 / 拖出 ---------- */
   let drag = null;
   let suppressClick = false;
@@ -1054,7 +1225,8 @@
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 80);
   };
-  const clearDropStyles = () => document.querySelectorAll('.tile.drop-target').forEach((t) => t.classList.remove('drop-target'));
+  const clearDropStyles = () => document.querySelectorAll('.tile.drop-target, .tile.merge-target')
+    .forEach((t) => { t.classList.remove('drop-target'); t.classList.remove('merge-target'); });
   const killSpring = () => { if (drag?.springTimer) { clearTimeout(drag.springTimer); drag.springTimer = null; } };
   const killLongPress = (d) => {
     if (d?.longPressTimer) { clearTimeout(d.longPressTimer); d.longPressTimer = null; }
@@ -1125,7 +1297,7 @@
       id: tile.dataset.id, tile, startX: e.clientX, startY: e.clientY,
       x: e.clientX, y: e.clientY, moved: false, ghost: null,
       springTimer: null, longPressTimer: null, longPressFired: false,
-      lastRef: null, overFolderId: null
+      lastRef: null, overFolderId: null, mergeHoverId: null
     };
     drag.longPressTimer = setTimeout(() => {
       if (!drag) return;
@@ -1168,6 +1340,7 @@
       hit.classList.add('drop-target');
       if (drag.overFolderId !== hit.dataset.id) {
         drag.overFolderId = hit.dataset.id;
+        drag.mergeHoverId = null;
         killSpring();
         const fid = hit.dataset.id;
         drag.springTimer = setTimeout(() => {
@@ -1181,6 +1354,33 @@
     }
     // 离开了文件夹悬停区 → 清掉驻留计时
     if (drag.overFolderId) { drag.overFolderId = null; killSpring(); }
+
+    // 图标悬停到另一个图标上：放大虚线提示；驻留 500ms 自动合并成文件夹（无需松手）
+    if (!inFolderModal && hit && hit !== drag.tile && hit.dataset.type === 'link'
+        && findItem(drag.id)?.item.type === 'link') {
+      hit.classList.add('merge-target');
+      if (drag.mergeHoverId !== hit.dataset.id) {
+        drag.mergeHoverId = hit.dataset.id;
+        killSpring();
+        const tid = hit.dataset.id;
+        drag.springTimer = setTimeout(() => {
+          if (!drag) return;
+          const draggedHit = findItem(drag.id);
+          if (!mergeIntoFolder(draggedHit, tid)) return;
+          // 驻留达成，已自动合并成文件夹：立即结束拖动会话，不等待松手
+          const d = drag;
+          drag = null;
+          d.ghost?.remove();
+          d.tile?.classList.remove('dragging');
+          document.body.classList.remove('dragging-active');
+          clearDropStyles();
+          suppressNextClick();
+        }, 500);
+      }
+      return;  // 悬停图标时不做插入预览
+    }
+    // 离开了图标合并悬停区 → 清掉驻留计时
+    if (drag.mergeHoverId) { drag.mergeHoverId = null; killSpring(); }
 
     if (!hit || hit === drag.tile) return;
     const grid = hit.closest('#board') || hit.closest('#folder-grid');
@@ -1241,10 +1441,13 @@
       } else {
         removeFromOld();
         home.items.push(item);
-        $('#mask-folder').classList.remove('show');
+        const promoted = pruneThinFolders();  // 源文件夹剩不足 2 个子项时自动解散
+        closeFolderModal();
         toast('已移出文件夹');
         persist();
         renderBoard();
+        popInItem(item.id);                    // 移出的图标在顶层回弹出现
+        promoted.forEach(popInItem);
       }
       return;
     } else if (hit && hit !== d.tile && hit.dataset.type === 'folder' && item.type === 'link') {
@@ -1257,6 +1460,9 @@
         renderBoard();
         openFolderModal(target);
       }
+    } else if (hit && hit !== d.tile && hit.dataset.type === 'link' && item.type === 'link') {
+      // 图标叠图标 = 合并成新文件夹（占目标原位置，iOS 式），仅顶层支持
+      mergeIntoFolder(found, hit.dataset.id);
     } else {
       // 顶层重排
       removeFromOld();
@@ -1288,7 +1494,7 @@
     $('#item-folder-field').style.display = editing?.isFolder ? 'none' : '';
   }
   function openItemModal(item = null, presetFolder = '') {
-    editing = item ? { item, isFolder: item.type === 'folder' } : { item: null, isFolder: !!openItemModal.asFolder };
+    editing = item ? { item, isFolder: item.type === 'folder' } : { item: null, isFolder: false };
     const isFolder = editing.isFolder;
     const previousMode = normalizeIconMode(item?.iconMode);
     editingIcon = {
@@ -1308,26 +1514,31 @@
     $('#item-name').focus();
   }
   $('#add-link').onclick = () => openItemModal(null);
-  $('#add-folder').onclick = () => { openItemModal.asFolder = true; openItemModal(null); openItemModal.asFolder = false; };
   $('#item-save').onclick = async () => {
     const name = $('#item-name').value.trim();
     if (!name) { toast('请填写名称'); return; }
     let savedItem;
+    let promoted = [];
     if (editing.isFolder) {
       if (editing.item) editing.item.name = name;
-      else home.items.push({ id: uid(), type: 'folder', name, children: [], iconMode: 'auto' });
-      savedItem = editing.item || home.items[home.items.length - 1];
+      savedItem = editing.item;
     } else {
       const url = normalizeUrl($('#item-url').value);
       if (!url) { toast('请填写网址'); return; }
       const folderId = $('#item-folder').value;
       if (editing.item) {
         editing.item.name = name; editing.item.url = url;
-        // 文件夹可能被改动：先移出原位置
-        const old = findItem(editing.item.id);
-        old.parent.splice(old.parent.indexOf(editing.item), 1);
-        const folder = home.items.find((f) => f.id === folderId && f.type === 'folder');
-        (folder ? folder.children : home.items).push(editing.item);
+        // 仅当所属文件夹变化时才移动；原位编辑不改变排序位置
+        const hit = findItem(editing.item.id);
+        if (hit) {
+          const folder = home.items.find((f) => f.id === folderId && f.type === 'folder');
+          const targetParent = folder ? folder.children : home.items;
+          if (targetParent !== hit.parent) {
+            hit.parent.splice(hit.parent.indexOf(editing.item), 1);
+            targetParent.push(editing.item);
+            if (hit.parent !== home.items) promoted = pruneThinFolders();  // 源文件夹不足 2 个子项时自动解散
+          }
+        }
         savedItem = editing.item;
       } else {
         const folder = home.items.find((f) => f.id === folderId && f.type === 'folder');
@@ -1351,6 +1562,7 @@
     }
     persist();
     renderBoard();
+    promoted.forEach(popInItem);  // 解散后顶回的图标回弹出现
     if ($('#mask-folder').classList.contains('show')) renderFolderModal();
     $('#mask-item').classList.remove('show');
     toast('已保存');
@@ -1363,7 +1575,7 @@
 
   function renderFolderModal() {
     const folder = home.items.find((f) => f.id === openFolderId);
-    if (!folder) { $('#mask-folder').classList.remove('show'); return; }
+    if (!folder) { closeFolderModal(); return; }
 
     const children = folder.children || [];
     const totalPages = Math.max(1, Math.ceil(children.length / ITEMS_PER_PAGE));
@@ -1390,16 +1602,49 @@
     }
   }
 
+  let folderCloseTimer = 0;
   function openFolderModal(folder) {
+    clearTimeout(folderCloseTimer);
     openFolderId = folder.id;
     folderPage = 1;
     renderFolderModal();
-    $('#mask-folder').classList.add('show');
+    const mask = $('#mask-folder');
+    const panel = mask.querySelector('.modal.folder-panel');
+    panel.classList.remove('zoom-in', 'zoom-out');
+    mask.classList.add('show');
+    // iOS 式展开：面板从文件夹图标位置放大。display 后下一帧才能拿到面板实际矩形
+    requestAnimationFrame(() => {
+      const tile = document.querySelector(`#board .tile[data-id="${folder.id}"]`);
+      const pr = panel.getBoundingClientRect();
+      if (tile && pr.width) {
+        const tr = tile.getBoundingClientRect();
+        panel.style.setProperty('--fox', (tr.left + tr.width / 2 - pr.left) + 'px');
+        panel.style.setProperty('--foy', (tr.top + tr.height / 2 - pr.top) + 'px');
+      } else {
+        panel.style.removeProperty('--fox');
+        panel.style.removeProperty('--foy');
+      }
+      panel.classList.add('zoom-in');
+    });
+  }
+
+  // 收回动画结束后再隐藏，避免生硬消失；重开时由 openFolderModal 取消计时并复位
+  function closeFolderModal() {
+    const mask = $('#mask-folder');
+    if (!mask.classList.contains('show')) return;
+    const panel = mask.querySelector('.modal.folder-panel');
+    panel.classList.remove('zoom-in');
+    panel.classList.add('zoom-out');
+    clearTimeout(folderCloseTimer);
+    folderCloseTimer = setTimeout(() => {
+      panel.classList.remove('zoom-out');
+      mask.classList.remove('show');
+    }, 200);
   }
   $('#folder-grid').addEventListener('click', (e) => {
     boardClick(e, $('#folder-grid'), renderFolderModal);
   });
-  $('#folder-close').onclick = () => $('#mask-folder').classList.remove('show');
+  $('#folder-close').onclick = closeFolderModal;
 
   // 翻页按钮
   $('#folder-prev-page').onclick = () => {
@@ -1460,7 +1705,11 @@
 
   /* ---------- 模态通用：点遮罩 / 取消关闭 ---------- */
   document.querySelectorAll('.mask').forEach((mask) => {
-    mask.addEventListener('click', (e) => { if (e.target === mask) mask.classList.remove('show'); });
+    mask.addEventListener('click', (e) => {
+      if (e.target !== mask) return;
+      if (mask.id === 'mask-folder') closeFolderModal();
+      else mask.classList.remove('show');
+    });
   });
   document.querySelectorAll('[data-close]').forEach((btn) => {
     btn.onclick = () => btn.closest('.mask').classList.remove('show');
@@ -1468,7 +1717,8 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeCtx();
-      document.querySelectorAll('.mask.show').forEach((m) => m.classList.remove('show'));
+      closeFolderModal();
+      document.querySelectorAll('#mask-item.show, #mask-wp.show').forEach((m) => m.classList.remove('show'));
       setEditMode(false);
     }
   });

@@ -11,9 +11,10 @@ client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def clear_caches():
-    """每次测试前清空内存缓存，保证用例隔离。"""
+    """每次测试前清空内存缓存与熔断状态，保证用例隔离。"""
     routes._weather_cache.clear()
     routes._suggest_cache.clear()
+    routes._suggest_broken_since.clear()
     routes._meta_cache.clear()
 
 
@@ -69,7 +70,7 @@ def test_weather_upstream_failure_returns_502(monkeypatch):
 
 def test_suggest_engines_and_caching(monkeypatch):
     """验证各搜索引擎联想解析与 60 秒缓存行为。"""
-    call_counts = {"baidu": 0, "google": 0, "bing": 0, "ddg": 0}
+    call_counts = {"baidu": 0, "google": 0, "ddg": 0}
 
     async def fake_get(self, url, *args, **kwargs):
         url_str = str(url)
@@ -79,9 +80,6 @@ def test_suggest_engines_and_caching(monkeypatch):
         elif "suggestqueries.google.com" in url_str:
             call_counts["google"] += 1
             data = ["python", ["python3", "python install"]]
-        elif "bing.com" in url_str:
-            call_counts["bing"] += 1
-            data = ["python", ["python download", "python tutorial"]]
         elif "duckduckgo.com" in url_str:
             call_counts["ddg"] += 1
             data = ["python", ["python duck", "python go"]]
@@ -104,15 +102,41 @@ def test_suggest_engines_and_caching(monkeypatch):
     assert res_gg.status_code == 200
     assert res_gg.json()["suggestions"] == ["python3", "python install"]
 
-    # Bing 引擎
+    # Bing 引擎：官方联想接口已下线，应回退到百度联想
     res_bi = client.get("/api/suggest?q=python&engine=bing")
     assert res_bi.status_code == 200
-    assert res_bi.json()["suggestions"] == ["python download", "python tutorial"]
+    assert res_bi.json()["suggestions"] == ["python教程", "python入门"]
 
     # DuckDuckGo 引擎
     res_ddg = client.get("/api/suggest?q=python&engine=ddg")
     assert res_ddg.status_code == 200
     assert res_ddg.json()["suggestions"] == ["python duck", "python go"]
+
+
+def test_suggest_baidu_fallback_when_upstream_blocked(monkeypatch):
+    """非百度引擎上游被墙/接口下线时，回退百度联想源，保证下拉联想始终可用。"""
+    calls: list[str] = []
+
+    async def fake_get(self, url, *args, **kwargs):
+        calls.append(str(url))
+        if "duckduckgo.com" in str(url):
+            raise httpx.ConnectError("Connection reset")  # 模拟被墙
+        data = {"g": [{"q": "回退建议1"}, {"q": "回退建议2"}]}
+        return httpx.Response(200, json=data, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    res = client.get("/api/suggest?q=hello&engine=ddg")
+    assert res.status_code == 200
+    assert res.json()["suggestions"] == ["回退建议1", "回退建议2"]
+    assert any("baidu.com" in u for u in calls)
+
+    # 百度自身失败则保持空列表（不再二次回退）
+    async def fake_all_fail(self, url, *args, **kwargs):
+        raise httpx.ConnectError("Connection reset")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_all_fail)
+    assert client.get("/api/suggest?q=hello&engine=baidu").json()["suggestions"] == []
 
 
 def test_suggest_validation_and_error_handling(monkeypatch):
@@ -133,6 +157,32 @@ def test_suggest_validation_and_error_handling(monkeypatch):
     res_err = client.get("/api/suggest?q=hello&engine=baidu")
     assert res_err.status_code == 200
     assert res_err.json()["suggestions"] == []
+
+
+def test_suggest_engine_cooldown_after_failure(monkeypatch):
+    """引擎上游失败后进入熔断：10 分钟内后续联想不再等超时，直接回退百度。"""
+    calls = {"ddg": 0, "baidu": 0}
+
+    async def fake_get(self, url, *args, **kwargs):
+        url_str = str(url)
+        if "duckduckgo.com" in url_str:
+            calls["ddg"] += 1
+            raise httpx.ConnectError("Connection reset")
+        calls["baidu"] += 1
+        data = {"g": [{"q": "熔断回退词"}]}
+        return httpx.Response(200, json=data, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    res1 = client.get("/api/suggest?q=first&engine=ddg")
+    assert res1.json()["suggestions"] == ["熔断回退词"]
+    assert calls["ddg"] == 1
+
+    # 换关键词再请求（避开联想缓存）：熔断期内不再打 ddg 上游，直接回退
+    res2 = client.get("/api/suggest?q=second&engine=ddg")
+    assert res2.json()["suggestions"] == ["熔断回退词"]
+    assert calls["ddg"] == 1  # 未重试已失败的上游
+    assert calls["baidu"] == 2
 
 
 def test_meta_ssrf_rejections():

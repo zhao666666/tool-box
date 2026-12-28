@@ -34,6 +34,8 @@
   .tool-tab:hover { background: rgba(120,120,128,.10); color: var(--ink); }
   .tool-tab.on { background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(79,110,247,.22); }
   .tool-tab.on .num { background: rgba(255,255,255,.22); color: #fff; }
+  .tool-sidebar-extra { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .tool-link { text-decoration: none; }
   .doc-panel { margin-bottom: 0; }
   .doc-panel[hidden] { display: none !important; }
   .image-root { min-width: 0; }
@@ -174,9 +176,10 @@
 
   @media (max-width: 960px) {
     .doc-shell { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-    .tool-sidebar { position: sticky; top: 10px; z-index: 20; }
-    .tool-tabs { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+    .tool-sidebar { position: sticky; top: 10px; z-index: 20; display: flex; align-items: center; gap: 6px; }
+    .tool-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
     .tool-tabs::-webkit-scrollbar { display: none; }
+    .tool-sidebar-extra { margin-top: 0; padding-top: 0; border-top: 0; border-left: 1px solid var(--line); padding-left: 6px; flex: none; }
     .tool-tab { width: max-content; min-width: 136px; grid-template-columns: auto auto; }
     .workflow, .md-workflow, .html-editor-grid { grid-template-columns: minmax(0, 1fr); }
   }
@@ -202,6 +205,9 @@
           <button class="tool-tab on" id="tool-image" type="button" role="tab" data-tool="image" aria-controls="panel-image" aria-selected="true" tabindex="0"><span class="num">1</span><span class="name">图片转文档</span></button>
           <button class="tool-tab" id="tool-markdown" type="button" role="tab" data-tool="markdown" aria-controls="panel-markdown" aria-selected="false" tabindex="-1"><span class="num">2</span><span class="name">Markdown</span></button>
           <button class="tool-tab" id="tool-html" type="button" role="tab" data-tool="html" aria-controls="panel-html" aria-selected="false" tabindex="-1"><span class="num">3</span><span class="name">HTML 转换</span></button>
+        </div>
+        <div class="tool-sidebar-extra">
+          <a class="tool-tab tool-link" id="tool-reader-link" href="/reader" title="纯文本 / 网页预览"><span class="num">4</span><span class="name">纯文本预览</span></a>
         </div>
       </aside>
 
@@ -852,6 +858,7 @@ createApp({
       } finally {
         busy = false;
         saveSourceButton.disabled = false;
+        renderState();
         setEditorStatus();
       }
     }
@@ -1017,6 +1024,9 @@ createApp({
     let previewSequence = 0;
     let previewTimer = 0;
     let busy = false;
+    const MAX_MARKDOWN_BYTES = 1024 * 1024;
+    const MARKDOWN_TOO_LARGE_MESSAGE = 'Markdown 内容超过 1MB 限制，请精简后再试';
+    const markdownTooLarge = () => new TextEncoder().encode(input.value).length > MAX_MARKDOWN_BYTES;
 
     const SAMPLE = `# 产品发布说明
 
@@ -1170,6 +1180,13 @@ console.log('你好，ToolBox');
     async function renderPreview() {
       updateStats();
       const sequence = ++previewSequence;
+      if (markdownTooLarge()) {
+        preview.classList.remove('preview-loading');
+        preview.srcdoc = '';  // 清空旧预览，避免超限后残留过期内容
+        warningList.textContent = '';
+        warning(MARKDOWN_TOO_LARGE_MESSAGE);
+        return;
+      }
       preview.classList.add('preview-loading');
       try {
         const response = await fetch('/api/markdown/render', { method: 'POST', body: buildForm() });
@@ -1193,6 +1210,11 @@ console.log('你好，ToolBox');
       if (!input.value.trim()) {
         warningList.textContent = '';
         warning('请先输入 Markdown 内容');
+        return;
+      }
+      if (markdownTooLarge()) {
+        warningList.textContent = '';
+        warning(MARKDOWN_TOO_LARGE_MESSAGE);
         return;
       }
       busy = true;

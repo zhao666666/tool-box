@@ -48,3 +48,19 @@ class HtmlPreviewResponse(BaseModel):
     job_id: str
     entry: str
     editable_files: list[str]
+
+
+class ReaderFetchRequest(BaseModel):
+    url: str
+    use_browser: bool = False
+
+
+class ReaderFetchResponse(BaseModel):
+    url: str
+    title: str
+    paragraphs: list[str]
+    prev_url: str | None = None
+    next_url: str | None = None
+    toc_url: str | None = None
+    site_name: str = ""
+    used_browser: bool = False
