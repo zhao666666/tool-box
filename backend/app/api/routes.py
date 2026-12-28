@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import os
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path, PurePosixPath
@@ -16,6 +18,12 @@ from fastapi.responses import FileResponse, Response
 
 from ..core.ocr import get_engine
 from ..core.pipeline import ConversionPipeline
+from ..core.reader import (
+    ReaderExtractError,
+    ReaderUpstreamError,
+    ReaderValidationError,
+    fetch_novel_chapter,
+)
 from ..core.renderers import SUPPORTED_FORMATS, render
 from ..core.renderers.html import (
     MAX_FILES,
@@ -43,6 +51,8 @@ from ..schemas import (
     MarkdownConvertResponse,
     MarkdownRenderResponse,
     PagePreview,
+    ReaderFetchRequest,
+    ReaderFetchResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -153,40 +163,49 @@ def convert(files: list[UploadFile] = File(...), format: str = Form("docx")) -> 
     if not files:
         raise HTTPException(400, "请至少上传一张图片")
 
-    job_id = uuid.uuid4().hex[:12]
-    workdir = DATA_DIR / job_id
-    workdir.mkdir(parents=True, exist_ok=True)
-
-    saved: list[str] = []
+    # 先校验所有上传文件的后缀，避免创建任务目录后才发现非法文件而留下残留目录
+    suffixes: list[str] = []
     base_name = "conversion"
     for i, upload in enumerate(files):
         suffix = Path(upload.filename or "").suffix.lower()
         if suffix not in _ALLOWED_SUFFIXES:
             raise HTTPException(400, f"不支持的图片格式：{upload.filename}（支持 png/jpg/jpeg/webp/bmp/tiff）")
-        data = upload.file.read(_MAX_SIZE + 1)
-        if len(data) > _MAX_SIZE:
-            raise HTTPException(400, f"图片 {upload.filename} 超过 {_MAX_SIZE // 1048576}MB 限制")
-        if not data:
-            raise HTTPException(400, f"图片 {upload.filename} 为空文件")
+        suffixes.append(suffix)
         if i == 0:
             base_name = _sanitize(Path(upload.filename or "conversion").stem, "conversion") or "conversion"
-        path = workdir / f"src_{i:02d}{suffix}"
-        path.write_bytes(data)
-        saved.append(str(path))
 
+    job_id = uuid.uuid4().hex[:12]
+    workdir = DATA_DIR / job_id
+    workdir.mkdir(parents=True, exist_ok=True)
     try:
-        pipeline = ConversionPipeline(get_engine())
-        result = pipeline.process_images(saved, workdir)
-        output = render(result, format)
-    except NotImplementedError as exc:
-        raise HTTPException(501, str(exc)) from exc
-    except Exception as exc:
-        logger.exception("转换失败")
-        raise HTTPException(500, f"转换失败：{exc}") from exc
+        saved: list[str] = []
+        for i, (upload, suffix) in enumerate(zip(files, suffixes)):
+            data = upload.file.read(_MAX_SIZE + 1)
+            if len(data) > _MAX_SIZE:
+                raise HTTPException(400, f"图片 {upload.filename} 超过 {_MAX_SIZE // 1048576}MB 限制")
+            if not data:
+                raise HTTPException(400, f"图片 {upload.filename} 为空文件")
+            path = workdir / f"src_{i:02d}{suffix}"
+            path.write_bytes(data)
+            saved.append(str(path))
 
-    output_path = workdir / f"output.{format}"
-    output_path.write_bytes(output)
-    _write_meta(workdir, f"{base_name}_converted.{format}")
+        try:
+            pipeline = ConversionPipeline(get_engine())
+            result = pipeline.process_images(saved, workdir)
+            output = render(result, format)
+        except NotImplementedError as exc:
+            raise HTTPException(501, str(exc)) from exc
+        except Exception as exc:
+            logger.exception("转换失败")
+            raise HTTPException(500, f"转换失败：{exc}") from exc
+
+        output_path = workdir / f"output.{format}"
+        output_path.write_bytes(output)
+        _write_meta(workdir, f"{base_name}_converted.{format}")
+    except Exception:
+        # 任何校验 / 写入 / 转换失败都清理本次任务目录，不留下半截产物
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
 
     return ConvertResponse(
         job_id=job_id,
@@ -217,18 +236,21 @@ def convert_html(
         html_files = save_html_files(uploads, workdir)
         stem = _sanitize(html_files.entry.stem, "document")
         result = render_html(html_files, format, stem)
+        output_path = workdir / f"output.{result.extension}"
+        output_path.write_bytes(result.data)
+        suffix = "_pages" if format == "png" and result.extension == "zip" else ""
+        _write_meta(workdir, f"{stem}{suffix}.{result.extension}")
     except HtmlValidationError as exc:
+        shutil.rmtree(workdir, ignore_errors=True)
         raise HTTPException(400, str(exc)) from exc
     except HtmlRendererUnavailable as exc:
+        shutil.rmtree(workdir, ignore_errors=True)
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
+        # 渲染 / 写入 / meta 任一步失败都清理本次任务目录，不留下半截产物
+        shutil.rmtree(workdir, ignore_errors=True)
         logger.exception("HTML 转换失败")
         raise HTTPException(500, f"HTML 转换失败：{exc}") from exc
-
-    output_path = workdir / f"output.{result.extension}"
-    output_path.write_bytes(result.data)
-    suffix = "_pages" if format == "png" and result.extension == "zip" else ""
-    _write_meta(workdir, f"{stem}{suffix}.{result.extension}")
     return HtmlConvertResponse(
         job_id=job_id,
         format=format,
@@ -256,7 +278,12 @@ def create_html_preview(
             if path.is_file() and path.suffix.lower() in {".css", ".js"}
         )
     except HtmlValidationError as exc:
+        shutil.rmtree(workdir, ignore_errors=True)
         raise HTTPException(400, str(exc)) from exc
+    except Exception:
+        # 未知异常同样清理半截目录后原样抛出，交由全局异常处理返回 500
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
     return HtmlPreviewResponse(job_id=job_id, entry=html_files.entry.as_posix(), editable_files=editable)
 
 
@@ -285,6 +312,11 @@ def update_html_preview_file(
     if new_asset:
         target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
+    # 写入发生在 source/ 子目录，不会刷新任务目录 mtime；显式刷新避免 cleanup_jobs 误删仍在编辑的预览任务
+    try:
+        os.utime(DATA_DIR / job_id, None)
+    except OSError:
+        logger.warning("刷新预览任务目录 mtime 失败：%s", job_id, exc_info=True)
     return {"ok": True, "path": target.relative_to(root).as_posix()}
 
 
@@ -339,7 +371,7 @@ async def _resolve_redirect(url: str, *, headers: dict[str, str], timeout: float
         return str(resp.url)
 
 
-# ---------- 天气代理（专注计时器页）：服务端转发 + 内存缓存 ----------
+# ---------- 天气代理（首页时钟旁）：服务端转发 + 内存缓存 ----------
 # 上游 uapis.cn 为免密钥 IP 定位接口；走后端代理避免 CORS，且缓存 30 分钟防止频繁刷新打上游。
 # 若上游停服，换 Open-Meteo 等只需改这里，前端不动。
 _WEATHER_URL = "https://uapis.cn/api/v1/misc/weather"
@@ -451,11 +483,79 @@ _SUGGEST_HEADERS = {
 _SUGGEST_TTL = 60  # 秒
 _SUGGEST_CACHE_LIMIT = 800
 _suggest_cache: dict[str, tuple[float, list[str]]] = {}
+# 引擎上游失败后的熔断记录：engine -> 最近一次失败时刻。
+# 熔断期内跳过主引擎直接回退百度，避免每次输入都等满上游超时（如被墙的 Google）。
+_SUGGEST_COOLDOWN_SECONDS = 10 * 60
+_suggest_broken_since: dict[str, float] = {}
+
+# 各引擎联想源：(url, 固定参数)，参数值中的 {q} 会被替换为关键词。
+# Bing 官方联想接口 api.bing.com/osjson.aspx 已下线（恒返回 204 无内容），置 None 走百度回退。
+_SUGGEST_SOURCES: dict[str, tuple[str, dict[str, str]] | None] = {
+    "baidu": ("https://www.baidu.com/sugrec", {"prod": "pc", "wd": "{q}"}),
+    "google": ("https://suggestqueries.google.com/complete/search", {"client": "firefox", "q": "{q}"}),
+    "bing": None,
+    "ddg": ("https://duckduckgo.com/ac/", {"type": "list", "q": "{q}"}),
+}
+
+
+def _parse_suggest(engine: str, raw: object) -> list[str]:
+    """按引擎解析联想响应，返回去空后的词表。"""
+    items: list[str] = []
+    if engine == "baidu" and isinstance(raw, dict):
+        items = [str(item.get("q", item.get("value", ""))).strip()
+                 for item in raw.get("g", []) if isinstance(item, dict)]
+    elif isinstance(raw, list) and len(raw) >= 2 and isinstance(raw[1], list):
+        items = [str(item).strip() for item in raw[1]]
+    return [item for item in items if item]
+
+
+async def _fetch_suggest(engine: str, query: str) -> list[str] | None:
+    """拉取指定引擎的联想词；无源或上游异常返回 None（与正常返回空列表区分）。"""
+    source = _SUGGEST_SOURCES.get(engine)
+    if source is None:
+        return None
+    url, template = source
+    params = {k: v.replace("{q}", query) for k, v in template.items()}
+    try:
+        raw = await _fetch_json(url, params=params, headers=_SUGGEST_HEADERS, timeout=4.0)
+    except Exception as exc:
+        logger.warning("搜索联想上游请求失败: %s %s", engine, exc)
+        return None
+    return list(dict.fromkeys(_parse_suggest(engine, raw)))[:8]
+
+
+async def _suggest_items(engine: str, query: str) -> list[str]:
+    """取联想词：主引擎无源 / 失败 / 熔断中时回退百度；百度自身始终直试（它就是兜底）。"""
+    now = time.monotonic()
+    primary: list[str] | None
+    if _SUGGEST_SOURCES[engine] is None:
+        primary = None
+    elif engine == "baidu":
+        primary = await _fetch_suggest(engine, query)
+    else:
+        broken_at = _suggest_broken_since.get(engine)
+        if broken_at is not None and now - broken_at < _SUGGEST_COOLDOWN_SECONDS:
+            primary = None  # 熔断中：不再等满上游超时
+        else:
+            primary = await _fetch_suggest(engine, query)
+            if primary is None:
+                _suggest_broken_since[engine] = now
+            else:
+                _suggest_broken_since.pop(engine, None)
+
+    if primary:
+        return primary
+    if engine == "baidu":
+        return primary or []
+    # 主引擎不可用（接口下线 / 被墙 / 熔断中）：回退百度联想；回车搜索仍走用户所选引擎
+    return await _fetch_suggest("baidu", query) or []
 
 
 @router.get("/suggest")
 async def suggest(q: str, engine: str = "baidu") -> dict:
     query = q.strip()[:100]
+    if engine not in _SUGGEST_SOURCES:
+        raise HTTPException(400, "不支持的搜索引擎")
     if not query:
         return {"suggestions": []}
 
@@ -465,34 +565,7 @@ async def suggest(q: str, engine: str = "baidu") -> dict:
     if cached and now - cached[0] < _SUGGEST_TTL:
         return {"suggestions": cached[1]}
 
-    if engine == "baidu":
-        url = "https://www.baidu.com/sugrec"
-        params = {"prod": "pc", "wd": query}
-    elif engine == "google":
-        url = "https://suggestqueries.google.com/complete/search"
-        params = {"client": "firefox", "q": query}
-    elif engine == "bing":
-        url = "https://api.bing.com/osjson.aspx"
-        params = {"query": query}
-    elif engine == "ddg":
-        url = "https://duckduckgo.com/ac/"
-        params = {"q": query, "type": "list"}
-    else:
-        raise HTTPException(400, "不支持的搜索引擎")
-
-    try:
-        raw = await _fetch_json(url, params=params, headers=_SUGGEST_HEADERS, timeout=4.0)
-    except Exception as exc:
-        logger.warning("搜索联想上游请求失败: %s %s", engine, exc)
-        return {"suggestions": []}
-
-    items: list[str] = []
-    if engine == "baidu" and isinstance(raw, dict):
-        items = [str(item.get("q", item.get("value", ""))).strip()
-                 for item in raw.get("g", []) if isinstance(item, dict)]
-    elif isinstance(raw, list) and len(raw) >= 2 and isinstance(raw[1], list):
-        items = [str(item).strip() for item in raw[1]]
-    items = list(dict.fromkeys(item for item in items if item))[:8]
+    items = await _suggest_items(engine, query)
 
     _evict_half(_suggest_cache, _SUGGEST_CACHE_LIMIT)
     _suggest_cache[key] = (now, items)
@@ -585,3 +658,33 @@ async def meta(url: str) -> dict:
     _evict_half(_meta_cache, _META_CACHE_LIMIT)
     _meta_cache[url] = (now, out)
     return out
+
+
+# ---------- 网页阅读器抓取：SSRF 防护 + 编码自适应 + 正文提取 ----------
+@router.post("/reader/fetch", response_model=ReaderFetchResponse)
+async def fetch_reader_chapter(req: ReaderFetchRequest) -> ReaderFetchResponse:
+    try:
+        page = await fetch_novel_chapter(req.url, use_browser=req.use_browser)
+    except ReaderValidationError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ReaderExtractError as exc:
+        raise HTTPException(
+            422,
+            {"message": str(exc), "can_retry_browser": exc.can_retry_browser},
+        ) from exc
+    except ReaderUpstreamError as exc:
+        raise HTTPException(
+            502,
+            {"message": str(exc), "can_retry_browser": exc.can_retry_browser},
+        ) from exc
+
+    return ReaderFetchResponse(
+        url=page.url,
+        title=page.title,
+        paragraphs=page.paragraphs,
+        prev_url=page.prev_url,
+        next_url=page.next_url,
+        toc_url=page.toc_url,
+        site_name=page.site_name,
+        used_browser=page.used_browser,
+    )

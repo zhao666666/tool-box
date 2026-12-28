@@ -18,7 +18,7 @@ import markdown as markdown_lib
 from PIL import Image
 
 
-MAX_MARKDOWN_SIZE = 2 * 1024 * 1024
+MAX_MARKDOWN_SIZE = 1024 * 1024
 MAX_IMAGES = 20
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 MAX_TOTAL_IMAGE_SIZE = 50 * 1024 * 1024

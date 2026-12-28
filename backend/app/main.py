@@ -4,14 +4,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode
 
 from fastapi import FastAPI
 from fastapi import Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.exception_handlers import http_exception_handler as _default_http_exception_handler
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api.routes import DATA_DIR, router
 from .core.cleanup import cleanup_jobs
@@ -55,11 +58,29 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="ToolBox",
-    description="本地自部署工具箱：图片转文档、JSON、开发工具、Markdown 与专注计时器",
+    description="本地自部署工具箱：图片转文档、JSON、开发工具、Markdown、专注计时器与网页阅读器",
     lifespan=lifespan,
 )
 
 app.include_router(router)
+
+# Starlette 对 multipart 表单字段默认限制 1MB，超限时在进入路由前抛英文 400；
+# 统一翻译为中文提示（仅针对该错误文案，其余 HTTPException 保持 FastAPI 默认行为）。
+_MULTIPART_LIMIT_RE = re.compile(r"^(?:Field|Part) exceeded maximum size of \d+KB\.$")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    detail = exc.detail
+    if exc.status_code == 400 and isinstance(detail, str) and _MULTIPART_LIMIT_RE.match(detail.strip()):
+        message = (
+            "Markdown 内容超过 1MB 限制"
+            if request.url.path.startswith("/api/markdown/")
+            else "提交的内容超过 1MB 限制"
+        )
+        return JSONResponse({"detail": message}, status_code=400, headers=getattr(exc, "headers", None))
+    return await _default_http_exception_handler(request, exc)
+
 
 _STATIC = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=_STATIC), name="static")
@@ -117,3 +138,8 @@ def markdown_redirect(request: Request) -> RedirectResponse:
 @app.get("/timer")
 def timer_tool() -> FileResponse:
     return FileResponse(_STATIC / "timer.html", headers=_NO_CACHE)
+
+
+@app.get("/reader")
+def reader_tool() -> FileResponse:
+    return FileResponse(_STATIC / "reader.html", headers=_NO_CACHE)

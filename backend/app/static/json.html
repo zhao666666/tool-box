@@ -313,11 +313,41 @@ const app = createApp({
       error.value = null; okMsg.value = ''; stats.value = null;
     }
 
+    function legacyCopy(text) {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;pointer-events:none';
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+      area.remove();
+      return copied;
+    }
+
     async function copyResult() {
-      try {
-        await navigator.clipboard.writeText(outputText.value);
+      const text = outputText.value;
+      let failure = '';
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(text);
+          okMsg.value = '已复制到剪贴板';
+          return;
+        } catch (e) {
+          failure = (e && e.message) || '浏览器拒绝了剪贴板写入';
+        }
+      } else {
+        // 非安全上下文（http://局域网 IP）下 navigator.clipboard 不存在，走 execCommand 降级
+        failure = '当前环境不支持 Clipboard API';
+      }
+      if (legacyCopy(text)) {
         okMsg.value = '已复制到剪贴板';
-      } catch { okMsg.value = '复制失败（内容过大时请使用下载）'; }
+        return;
+      }
+      okMsg.value = `复制失败（${failure}），请手动选择复制或使用下载`;
     }
     function downloadResult() {
       const blob = new Blob([outputText.value], { type: 'application/json' });

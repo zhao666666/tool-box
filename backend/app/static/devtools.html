@@ -702,18 +702,25 @@
     const setStatus = (el, message) => { el.textContent = message || ''; };
 
     async function copyText(value) {
-      try {
-        await navigator.clipboard.writeText(value);
-        toast('已复制');
-      } catch {
+      const fallbackCopy = () => {
         const area = document.createElement('textarea');
         area.value = value;
         area.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
         document.body.appendChild(area);
         area.select();
-        document.execCommand('copy');
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch { copied = false; }
         area.remove();
+        return copied;
+      };
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+          throw new Error('clipboard unavailable');
+        }
+        await navigator.clipboard.writeText(value);
         toast('已复制');
+      } catch {
+        toast(fallbackCopy() ? '已复制' : '复制失败，请手动选择复制');
       }
     }
 
@@ -880,6 +887,9 @@
       try {
         if (!input) { cryptoOutput.value = ''; return; }
         if (input.length > 5 * 1024 * 1024) throw new Error('输入内容请控制在 5MB 以内');
+        if (cryptoMode === 'aes' && !(typeof crypto !== 'undefined' && crypto.subtle)) {
+          throw new Error('AES 加密/解密需要 HTTPS 或 localhost 安全环境');
+        }
 
         if (cryptoMode === 'base64') {
           cryptoOutput.value = cryptoDirection === 'encode'
@@ -919,9 +929,12 @@
         toast('转换完成');
       } catch (error) {
         cryptoOutput.value = '';
-        setStatus(cryptoError, cryptoMode === 'aes' && cryptoDirection === 'decode'
-          ? '解密失败：密码错误或数据已损坏'
-          : (error.message || '转换失败'));
+        const aesInsecure = cryptoMode === 'aes' && !(typeof crypto !== 'undefined' && crypto.subtle);
+        setStatus(cryptoError, aesInsecure
+          ? 'AES 加密/解密需要 HTTPS 或 localhost 安全环境'
+          : cryptoMode === 'aes' && cryptoDirection === 'decode'
+            ? '解密失败：密码错误或数据已损坏'
+            : (error.message || '转换失败'));
       }
     }
 
@@ -973,8 +986,9 @@
     diffRight.after(diffError);
 
     function lineDiff(source, target) {
-      const a = source.split(/\r\n|\r|\n/);
-      const b = target.split(/\r\n|\r|\n/);
+      // 空文本视为 0 行，避免把 "" 拆成一条空行导致“一方为空”时多出删除/新增空行
+      const a = source === '' ? [] : source.split(/\r\n|\r|\n/);
+      const b = target === '' ? [] : target.split(/\r\n|\r|\n/);
       let start = 0;
       while (start < a.length && start < b.length && a[start] === b[start]) start++;
       let endA = a.length;
@@ -986,6 +1000,15 @@
       const aa = a.slice(start, endA);
       const bb = b.slice(start, endB);
       const prefix = a.slice(0, start).map((line) => ({ type: 'eq', line }));
+      const suffix = [];
+      for (let index = endA; index < a.length; index++) {
+        suffix.push({ type: 'eq', line: a[index] });
+      }
+      if (aa.length === 0 && bb.length === 0) {
+        // 两侧完全相同（或公共前后缀已覆盖全部内容）时无需求解中间段，
+        // 否则 max=0 会让 Myers 主循环越界并返回空结果。
+        return [...prefix, ...suffix];
+      }
       const middle = [];
       const max = aa.length + bb.length;
       const offset = max;
@@ -1029,11 +1052,7 @@
               else middle.push({ type: 'del', line: aa[--cx] });
             }
             middle.reverse();
-            const operations = [...prefix, ...middle];
-            for (let index = endA; index < a.length; index++) {
-              operations.push({ type: 'eq', line: a[index] });
-            }
-            return operations;
+            return [...prefix, ...middle, ...suffix];
           }
         }
       }
@@ -1173,6 +1192,29 @@
 
     /* ---------- UUID generator ---------- */
     const uuidOutput = $('#uuid-output');
+
+    function randomBytes(length) {
+      const bytes = new Uint8Array(length);
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      return bytes;
+    }
+
+    /** RFC 4122 v4 UUID；非安全上下文（http://局域网 IP）下 crypto.randomUUID 不存在，用 getRandomValues 降级 */
+    function randomUuid() {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+      const bytes = randomBytes(16);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
     function generateUuids() {
       const countInput = $('#uuid-count');
       let count = Number(countInput.value);
@@ -1183,7 +1225,7 @@
       const noDashes = $('#uuid-no-dashes').checked;
       const numbered = $('#uuid-numbered').checked;
       uuidOutput.value = Array.from({ length: count }, (_, index) => {
-        let value = crypto.randomUUID();
+        let value = randomUuid();
         if (noDashes) value = value.replaceAll('-', '');
         if (uppercase) value = value.toUpperCase();
         return numbered ? `${String(index + 1).padStart(3, '0')}. ${value}` : value;

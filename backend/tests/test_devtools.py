@@ -87,7 +87,8 @@ def test_home_and_timer_key_elements():
     assert 'id="clock-date"' in home_html
     assert 'id="board"' in home_html
     assert 'id="add-link"' in home_html
-    assert 'id="add-folder"' in home_html
+    # 文件夹不再提供单独的新建按钮（iOS 式：仅由两个图标拖叠合并产生）
+    assert 'id="add-folder"' not in home_html
     assert 'id="folder-grid"' in home_html
 
     # 专注计时器页：控制按钮与统计区域
@@ -116,4 +117,42 @@ def test_all_pages_reference_shared_js_and_vendor_vue():
     # 静态资源文件可正常通过服务端获取
     assert client.get("/static/shared.js").status_code == 200
     assert client.get("/static/vendor/vue.global.prod.js").status_code == 200
+
+
+def test_devtools_insecure_context_fallbacks():
+    """非安全上下文（http://局域网 IP）下 crypto.randomUUID / crypto.subtle / clipboard 不可用时的降级。"""
+    html = client.get("/devtools").text
+    # UUID 降级：randomUUID 不存在时用 getRandomValues 生成 RFC4122 v4 UUID
+    assert "function randomUuid()" in html
+    assert "crypto.getRandomValues(bytes)" in html
+    assert "let value = randomUuid();" in html
+    assert "crypto.randomUUID();" in html
+    # AES 在无 subtle 时给出明确中文提示，而非未捕获异常
+    assert "AES 加密/解密需要 HTTPS 或 localhost 安全环境" in html
+    # 复制在 clipboard 不可用时有 execCommand 降级
+    assert "document.execCommand('copy')" in html
+    # Diff：完全相同文本时走前后缀短路，避免 Myers max=0 越界返回空
+    assert "if (aa.length === 0 && bb.length === 0)" in html
+
+
+def test_json_error_position_and_copy_fallback():
+    """JSON 工具：错误行列号优先取报错文本中的 line/column，复制在非安全上下文降级。"""
+    worker = client.get("/static/json-worker.js")
+    assert worker.status_code == 200
+    js = worker.text
+    # 优先解析 line N column M，不再把 position 当列号
+    assert r"line (\d+)\s+column (\d+)" in js
+    assert "column: pos + 1" not in js
+    # 仅 position 时按换行符换算行列（0 基偏移 + 1）
+    assert "upto.split(/\\r\\n|\\r|\\n/)" in js
+    # 统计按 UTF-8 字节数（TextEncoder）
+    assert "new TextEncoder()" in js
+    assert "utf8Size(text)" in js
+
+    html = client.get("/json").text
+    assert "document.execCommand('copy')" in html
+    assert "function legacyCopy(text)" in html
+    assert "已复制到剪贴板" in html
+    assert "内容过大时请使用下载" not in html
+    assert "navigator.clipboard && typeof navigator.clipboard.writeText === 'function'" in html
 
